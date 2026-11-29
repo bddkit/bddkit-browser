@@ -120,18 +120,18 @@ Selectors are CSS by default; prefix with `xpath=` for an XPath expression, or `
 | 15 | assertion | `I should be on "<path>"` | the current URL's path and query (or the whole absolute URL) equal this |
 | 16 | assertion | `the page title should be "<text>"` | the document title equals this exactly |
 | 17 | assertion | `the page should contain "<text>"` | the rendered text of the page contains this |
-| 18 | assertion | `the page should not contain "<text>"` | the rendered text of the page does not contain this |
+| 18 | assertion, negative | `the page should not contain "<text>"` | the rendered text of the page does not contain this |
 | 19 | assertion | `the "<selector>" element should contain "<text>"` | the element exists and its rendered text contains this |
-| 20 | assertion | `the "<selector>" element should not contain "<text>"` | the element exists and its rendered text does not contain this |
+| 20 | assertion, negative | `the "<selector>" element should not contain "<text>"` | the element exists and its rendered text does not contain this |
 | 21 | assertion | `the "<selector>" element should be visible` | the element exists and is displayed |
-| 22 | assertion | `the "<selector>" element should not be visible` | the element is absent or not displayed |
+| 22 | assertion, negative | `the "<selector>" element should not be visible` | the element is absent or not displayed |
 | 23 | assertion | `the "<field>" field should contain "<value>"` | the field's value equals this exactly |
 | 24 | assertion | `the "<field>" checkbox should be checked` | the checkbox is ticked |
-| 25 | assertion | `the "<field>" checkbox should be unchecked` | the checkbox is not ticked |
+| 25 | assertion, negative | `the "<field>" checkbox should be unchecked` | the checkbox is not ticked |
 | 26 | action | `I dump the browser console` | writes the scenario's console entries as `console.json` into the artifacts directory |
 | 27 | action | `I dump the network log` | writes the scenario's requests (method, URL, status, headers, timings — no bodies) as `network.json` |
 | 28 | action | `I read the status of the last request to "<path>" as "<name>"` | stores the HTTP status of the most recent request whose path starts with this |
-| 29 | assertion | `the browser console should have no errors` | no console.error and no uncaught exception since the scenario started |
+| 29 | assertion, negative | `the browser console should have no errors` | no console.error and no uncaught exception since the scenario started |
 | 30 | assertion | `the browser should have sent a "<method>" request to "<path>"` | some request of the scenario has this method and a path starting with this |
 | 31 | assertion | `the last request to "<path>" should have status "<code>"` | the most recent request whose path starts with this has completed with this status |
 | 32 | action | `I dump the DOM` | writes the page's serialized HTML as `dom-<n>.html` into the artifacts directory |
