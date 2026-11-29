@@ -17,6 +17,8 @@ use crate::webdriver::{Element, Strategy};
 pub struct Step {
     pub pattern: &'static str,
     pub kind: &'static str,
+    /// An assertion that passes on absence or on a mismatch.
+    pub negative: bool,
     pub description: &'static str,
 }
 
@@ -24,171 +26,205 @@ pub const STEPS: &[Step] = &[
     Step {
         pattern: r#"^I am on "(?P<path>[^"]+)"$"#,
         kind: "action",
+        negative: false,
         description: "opens a path under base_url, or an absolute URL as is",
     },
     Step {
         pattern: r"^I reload the page$",
         kind: "action",
+        negative: false,
         description: "reloads the current page",
     },
     Step {
         pattern: r#"^I follow "(?P<link>[^"]+)"$"#,
         kind: "action",
+        negative: false,
         description: "clicks a link by its text, title, id or image alt, then by CSS",
     },
     Step {
         pattern: r#"^I press "(?P<button>[^"]+)"$"#,
         kind: "action",
+        negative: false,
         description: "clicks a button by its text, value, id, name or title, then by CSS",
     },
     Step {
         pattern: r#"^I click on "(?P<selector>[^"]+)"$"#,
         kind: "action",
+        negative: false,
         description: "clicks any element by CSS, xpath= or text=",
     },
     Step {
         pattern: r#"^I fill in "(?P<field>[^"]+)" with "(?P<value>[^"]*)"$"#,
         kind: "action",
+        negative: false,
         description: "clears and types into a field found by label, name, id or placeholder, then by CSS",
     },
     Step {
         pattern: r#"^I select "(?P<option>[^"]+)" from "(?P<field>[^"]+)"$"#,
         kind: "action",
+        negative: false,
         description: "picks an option by its text or value in a select field",
     },
     Step {
         pattern: r#"^I check "(?P<field>[^"]+)"$"#,
         kind: "action",
+        negative: false,
         description: "ticks a checkbox if it is not ticked",
     },
     Step {
         pattern: r#"^I uncheck "(?P<field>[^"]+)"$"#,
         kind: "action",
+        negative: false,
         description: "unticks a checkbox if it is ticked",
     },
     Step {
         pattern: r#"^I attach the file "(?P<path>[^"]+)" to "(?P<field>[^"]+)"$"#,
         kind: "action",
+        negative: false,
         description: "sets a file input to a file, path relative to the workspace directory; the browser must be able to see it",
     },
     Step {
         pattern: r#"^I execute the script "(?P<js>[^"]+)"$"#,
         kind: "action",
+        negative: false,
         description: "runs JavaScript in the page; the return value becomes <<script_result>>",
     },
     Step {
         pattern: r"^I execute the script:$",
         kind: "action",
+        negative: false,
         description: "runs the doc string as JavaScript in the page; the return value becomes <<script_result>>",
     },
     Step {
         pattern: r#"^I read the "(?P<selector>[^"]+)" element text as "(?P<name>[^"]+)"$"#,
         kind: "action",
+        negative: false,
         description: "stores an element's rendered text in a variable",
     },
     Step {
         pattern: r#"^I read the "(?P<attr>[^"]+)" attribute of "(?P<selector>[^"]+)" as "(?P<name>[^"]+)"$"#,
         kind: "action",
+        negative: false,
         description: "stores an element's attribute in a variable; a missing attribute fails",
     },
     Step {
         pattern: r"^I take a screenshot$",
         kind: "action",
+        negative: false,
         description: "writes a PNG of the page as screenshot-<n>.png into the artifacts directory",
     },
     Step {
         pattern: r#"^I should be on "(?P<path>[^"]+)"$"#,
         kind: "assertion",
+        negative: false,
         description: "the current URL's path and query (or the whole absolute URL) equal this",
     },
     Step {
         pattern: r#"^the page title should be "(?P<text>[^"]*)"$"#,
         kind: "assertion",
+        negative: false,
         description: "the document title equals this exactly",
     },
     Step {
         pattern: r#"^the page should contain "(?P<text>[^"]+)"$"#,
         kind: "assertion",
+        negative: false,
         description: "the rendered text of the page contains this",
     },
     Step {
         pattern: r#"^the page should not contain "(?P<text>[^"]+)"$"#,
         kind: "assertion",
+        negative: true,
         description: "the rendered text of the page does not contain this",
     },
     Step {
         pattern: r#"^the "(?P<selector>[^"]+)" element should contain "(?P<text>[^"]*)"$"#,
         kind: "assertion",
+        negative: false,
         description: "the element exists and its rendered text contains this",
     },
     Step {
         pattern: r#"^the "(?P<selector>[^"]+)" element should not contain "(?P<text>[^"]*)"$"#,
         kind: "assertion",
+        negative: true,
         description: "the element exists and its rendered text does not contain this",
     },
     Step {
         pattern: r#"^the "(?P<selector>[^"]+)" element should be visible$"#,
         kind: "assertion",
+        negative: false,
         description: "the element exists and is displayed",
     },
     Step {
         pattern: r#"^the "(?P<selector>[^"]+)" element should not be visible$"#,
         kind: "assertion",
+        negative: true,
         description: "the element is absent or not displayed",
     },
     Step {
         pattern: r#"^the "(?P<field>[^"]+)" field should contain "(?P<value>[^"]*)"$"#,
         kind: "assertion",
+        negative: false,
         description: "the field's value equals this exactly",
     },
     Step {
         pattern: r#"^the "(?P<field>[^"]+)" checkbox should be checked$"#,
         kind: "assertion",
+        negative: false,
         description: "the checkbox is ticked",
     },
     Step {
         pattern: r#"^the "(?P<field>[^"]+)" checkbox should be unchecked$"#,
         kind: "assertion",
+        negative: true,
         description: "the checkbox is not ticked",
     },
     Step {
         pattern: r"^I dump the browser console$",
         kind: "action",
+        negative: false,
         description: "writes the scenario's console entries as console.json into the artifacts directory",
     },
     Step {
         pattern: r"^I dump the network log$",
         kind: "action",
+        negative: false,
         description: "writes the scenario's requests (method, URL, status, headers, timings — no bodies) as network.json",
     },
     Step {
         pattern: r#"^I read the status of the last request to "(?P<path>[^"]+)" as "(?P<name>[^"]+)"$"#,
         kind: "action",
+        negative: false,
         description: "stores the HTTP status of the most recent request whose path starts with this",
     },
     Step {
         pattern: r"^the browser console should have no errors$",
         kind: "assertion",
+        negative: true,
         description: "no console.error and no uncaught exception since the scenario started",
     },
     Step {
         pattern: r#"^the browser should have sent a "(?P<method>[A-Z]+)" request to "(?P<path>[^"]+)"$"#,
         kind: "assertion",
+        negative: false,
         description: "some request of the scenario has this method and a path starting with this",
     },
     Step {
         pattern: r#"^the last request to "(?P<path>[^"]+)" should have status "(?P<code>\d+)"$"#,
         kind: "assertion",
+        negative: false,
         description: "the most recent request whose path starts with this has completed with this status",
     },
     Step {
         pattern: r"^I dump the DOM$",
         kind: "action",
+        negative: false,
         description: "writes the page's serialized HTML as dom-<n>.html into the artifacts directory; shadow roots and iframe contents are not in it",
     },
     Step {
         pattern: r#"^I dump the DOM of "(?P<selector>[^"]+)"$"#,
         kind: "action",
+        negative: false,
         description: "writes one element's outerHTML as dom-<n>.html; the element must be there already, the step never waits",
     },
 ];
@@ -196,7 +232,7 @@ pub const STEPS: &[Step] = &[
 pub fn steps_json() -> String {
     let steps: Vec<Value> = STEPS
         .iter()
-        .map(|s| serde_json::json!({"pattern": s.pattern, "group": "browser", "kind": s.kind, "description": s.description}))
+        .map(|s| serde_json::json!({"pattern": s.pattern, "group": "browser", "kind": s.kind, "negative": s.negative, "description": s.description}))
         .collect();
     Value::Array(steps).to_string()
 }
@@ -801,6 +837,28 @@ mod tests {
             );
             assert_eq!(s["group"], "browser");
         }
+    }
+
+    #[test]
+    fn exactly_the_negative_assertions_are_marked() {
+        let steps: Vec<Value> = serde_json::from_str(&steps_json()).expect("JSON");
+        let mut negative = Vec::new();
+        for s in &steps {
+            if s["negative"].as_bool().expect("every step says `negative`") {
+                assert_eq!(s["kind"], "assertion", "{}", s["pattern"]);
+                negative.push(s["pattern"].as_str().expect("pattern"));
+            }
+        }
+        assert_eq!(
+            negative,
+            [
+                r#"^the page should not contain "(?P<text>[^"]+)"$"#,
+                r#"^the "(?P<selector>[^"]+)" element should not contain "(?P<text>[^"]*)"$"#,
+                r#"^the "(?P<selector>[^"]+)" element should not be visible$"#,
+                r#"^the "(?P<field>[^"]+)" checkbox should be unchecked$"#,
+                r"^the browser console should have no errors$",
+            ]
+        );
     }
 
     #[test]
