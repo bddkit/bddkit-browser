@@ -9,7 +9,9 @@ mod instance;
 #[cfg(unix)]
 mod managed;
 mod reply;
+mod sigv4;
 mod steps;
+mod video;
 mod webdriver;
 
 use std::collections::HashMap;
@@ -69,7 +71,7 @@ pub fn manifest_json() -> String {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn bddkit_abi_version() -> u32 {
-    4
+    6
 }
 
 #[unsafe(no_mangle)]
@@ -99,10 +101,10 @@ pub extern "C" fn bddkit_validate_config(request: *const c_char) -> *mut c_char 
             Ok(v) => v,
             Err(e) => return reply::err(e.to_string()),
         };
-        match config::InstanceConfig::parse(&value["config"]) {
-            Ok(_) => reply::ok(),
-            Err(error) => reply::err(error),
-        }
+        reply::with_secrets(
+            config::InstanceConfig::parse(&value["config"]).map(|_| ()),
+            &video::secrets(&value["config"]),
+        )
     })
 }
 
@@ -208,6 +210,27 @@ pub extern "C" fn bddkit_reset_scenario(handle: u64) -> *mut c_char {
             Err(error) => reply::err(error),
         },
         None => reply::err("unknown handle"),
+    })
+}
+
+/// ABI 6, after the file's last scenario and before `drop_instance`: closes the
+/// session and hands over the Grid's recording. A failure here is a warning on
+/// the file, never a failed scenario. Without `record: true` it does nothing.
+#[unsafe(no_mangle)]
+pub extern "C" fn bddkit_file_end(handle: u64, request: *const c_char) -> *mut c_char {
+    guard("envelope", move || {
+        let value: serde_json::Value = match serde_json::from_str(&input(request)) {
+            Ok(v) => v,
+            Err(e) => return reply::err(e.to_string()),
+        };
+        let Some(instance) = take_instance(handle) else {
+            return reply::err("unknown handle");
+        };
+        let Some(dir) = value["artifacts_dir"].as_str().filter(|d| !d.is_empty()) else {
+            return reply::err("the request has no artifacts_dir");
+        };
+        let outcome = instance.file_end(std::path::Path::new(dir));
+        reply::hook(outcome.error.as_deref(), &outcome.diagnostics)
     })
 }
 

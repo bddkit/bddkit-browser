@@ -77,6 +77,8 @@ default_browser: chrome
 | `find_timeout_secs` | no | `5` |
 | `on_failure` | no | `screenshot,console,network` |
 | `capabilities` | no | `{}` |
+| `record` | no | `false`; remote mode only, see Session video |
+| `video` | no | none; required with `record: true`, see Session video |
 
 **One instance is one browser.** If your suite drives more than one, declare several instances and switch between them with `I use "<name>" browser`, the same way `I use "<name>" api` switches API resources.
 
@@ -154,6 +156,66 @@ Steps 26–31 read from the same BiDi buffers the failure dump does (`log.entryA
 ## Reset
 
 Between scenarios in the same feature file, the plugin clears `localStorage` and `sessionStorage`, deletes cookies, and navigates to `about:blank` — a login from one scenario never leaks into the next. The ceiling: the cookie clear reaches only cookies visible on the page's current origin, so a cookie set for a *different* domain during the scenario survives the reset.
+
+## Session video
+
+`record: true` asks a Selenium Grid to record each session (`se:recordVideo: true` in the session capabilities; your own `capabilities` still merge on top and can override it). When the feature file ends the plugin closes the session, which is what lets the Grid finish the file, then collects it from the place the Grid leaves it and returns it to `bddkit` as a `media` event of the event stream. One session is one video: a file that used two browser instances has two. Remote mode only: `record: true` with no `url` is refused, because managed mode has no Grid to record.
+
+```yaml
+resources:
+  browser:
+    chrome:
+      browser: chrome
+      url: http://grid:4444
+      record: ${BDDKIT_UI_RECORD_VIDEO:-false}
+      video:
+        from: https://minio.local/videos/{session_id}.mp4   # or a folder: /mnt/grid-assets/{session_id}/video.mp4
+        mode: copy                  # default; link leaves the file where it is
+        wait_secs: 60               # default
+        s3:                         # SigV4 for MinIO or S3; leave out s3 and headers for anonymous access
+          access_key: ${MINIO_ACCESS_KEY}
+          secret_key: ${MINIO_SECRET_KEY}
+          region: us-east-1         # default
+        # headers:                  # instead of s3, copy only
+        #   Authorization: Bearer ${VIDEO_TOKEN}
+```
+
+`BDDKIT_UI_RECORD_VIDEO` is the variable `bddkit-ui` sets from its "record video" checkbox (`true` or `false`); a suite that reads it as above gets the checkbox for free. Any other variable, or a plain `true`, works the same.
+
+| `video` key | Meaning |
+|---|---|
+| `from` | Required when `record` is true. Where the Grid leaves the file, with `{session_id}` in it. A path is a local folder (a mounted volume); `http://` or `https://` is an HTTP store. The layout differs between Grid setups, so this plugin does not guess it |
+| `mode` | `copy` (default) or `link` |
+| `wait_secs` | How long to wait for the file to appear, default `60`, at most `3600`. A local file gets two more seconds to stop growing. Not used by `link` on an HTTP `from`, which does not wait |
+| `link_ttl` | How long a presigned link stays valid: `7d` (default), `12h`, `30m`, `90s` or a number of seconds. `link` with `s3` only |
+| `s3` | `access_key`, `secret_key`, `region` (default `us-east-1`). Signs requests with AWS Signature Version 4, path-style, over an HTTP `from` |
+| `headers` | Headers sent with the `GET` and the `DELETE`. `copy` only; not together with `s3` |
+
+In `copy` mode the plugin closes the session, waits up to `wait_secs` for the file, streams it into the run's artifacts as `video.mp4` and deletes the source. A file counts as ready when it is a finished mp4, that is, it has its `moov` box, which ffmpeg writes only when the recording stops: while it records, the file is a 28-byte header. A local file must also keep its size for two seconds. An HTTP store is asked again until a `GET` returns a finished file, and a partial one is thrown away and never deleted at the source. A recording that is not an mp4 never counts as finished. The source is deleted with the file on a local path (and its `{session_id}` folder, when the folder has that name and is empty) or with `DELETE` over HTTP; S3 needs `s3:DeleteObject` for it.
+
+In `link` mode an HTTP `from` returns the address at once, presigned for `link_ttl` when `s3` is set, and fetches nothing. A local path waits as `copy` does and returns the absolute path, which `bddkit` copies into the artifacts; the source stays.
+
+Config errors, which exit with 2: `record: true` without `video.from`, or with a `from` that lacks `{session_id}`; `record: true` without `url`; `s3` or `headers` with a local `from`; `s3` together with `headers`; `headers` with `link`; `link_ttl` outside `link` with `s3`. A `video` block is checked even while `record` is false.
+
+Every failure while collecting is a warning on the file: the run's exit code does not change, and the scenarios keep their result. A video that was copied but whose source could not be deleted is still returned, with the warning.
+
+Privacy:
+
+- The video is not masked. It shows everything on screen except `type=password` fields. Keep the artifacts directory and the stream out of anything shared.
+- A presigned link is access: anyone who has it can download that one file until `link_ttl` runs out, and the link is written to the event stream.
+- `access_key` is deliberately not registered as a secret: it is part of a presigned link, and masking it would break the link. `secret_key` and the values of `headers` are registered, and are never sent anywhere but in the signature and the request headers.
+- Error text for a missing file names the source without its query string.
+
+Limits:
+
+- A Grid that does not record (no `se:recordVideo` support configured) leaves no file, so every file waits `wait_secs` and ends with a warning. Lower `wait_secs` or set `record` to false.
+- `file_end` holds the worker until the file arrives or `wait_secs` passes, so the next file on that worker starts later. One request to the store is cut off after at most 30 seconds, and a redirect from the store is not followed.
+- An HTTP store behind plain nginx usually answers `405` to `DELETE` (it needs the dav module), so every file gets a warning. Use `mode: link`, a local folder or an S3 store.
+- With the `selenium/video` image, a standalone node needs `SE_VIDEO_RECORD_STANDALONE=true`, or the recorder never sees the session. With `SE_VIDEO_FILE_NAME=auto` the file is `<session_id>.mp4`, and it is written to the recorder's folder from the first second; it becomes playable one to two seconds after the session closes.
+- `link` over HTTP returns the address from `from`. When that is an address inside a cluster, the viewer's browser cannot open it.
+- If the session fails to open its window after the Grid has started recording, the video stays at the source. The same holds when the run is interrupted: the plugin only closes the session.
+- The recording starts when the Grid notices the session, so a position in the video is accurate to about one or two seconds.
+- Not checked by `doctor --live`: it opens its session without `record`, and a store has no reliable "exists" probe.
 
 ## Parallel runs
 
