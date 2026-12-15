@@ -8,6 +8,8 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use url::Url;
 
+use crate::video::{self, VideoConfig};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Browser {
     Chrome,
@@ -146,6 +148,9 @@ pub struct InstanceConfig {
     pub on_failure: OnFailure,
     /// Raw passthrough, merged last over what the plugin builds.
     pub capabilities: Value,
+    /// `Some` when `record: true`: the Grid records each session and the file
+    /// is collected when the feature file ends.
+    pub record: Option<VideoConfig>,
 }
 
 /// One key of an instance body, as `parse` enforces it and as the manifest
@@ -252,6 +257,20 @@ const FIELDS: &[Field] = &[
         value_type: None,
         description: "comma-separated subset of screenshot, console, network, dom to write on a failed step, or none; defaults to screenshot,console,network (dom is off: the page source is written as is, hidden fields and tokens included)",
         example: Some("screenshot,console"),
+    },
+    Field {
+        name: "record",
+        required: false,
+        value_type: Some("boolean"),
+        description: "Selenium Grid only: ask the Grid to record each session (se:recordVideo) and collect the file when the feature file ends, as set by video; defaults to false. Drive it from an environment variable with ${BDDKIT_UI_RECORD_VIDEO:-false}. The video is not masked",
+        example: Some("true"),
+    },
+    Field {
+        name: "video",
+        required: false,
+        value_type: Some("nonscalar"),
+        description: "where the Grid leaves the recording and what to do with it: from (a path or http(s) URL with {session_id}; required when record is true), mode (copy, the default, copies the file into the run's artifacts and deletes the source; link hands the host a link, or for a path copies it and keeps the source), wait_secs (how long to wait for the file, default 60), link_ttl (lifetime of a presigned link, such as 7d, the default; mode link with s3 only), s3 (access_key, secret_key, region, default us-east-1: SigV4 for MinIO or S3 over http(s)) or headers (request headers for copy; not together with s3)",
+        example: None,
     },
     Field {
         name: "capabilities",
@@ -458,6 +477,7 @@ impl InstanceConfig {
             Some(v @ Value::Object(_)) => v.clone(),
             Some(_) => return Err("\"capabilities\" must be a mapping".to_string()),
         };
+        let record = video::parse(config, matches!(mode, Mode::Managed(_)))?;
         Ok(Self {
             browser,
             mode,
@@ -467,6 +487,7 @@ impl InstanceConfig {
             find_timeout,
             on_failure,
             capabilities,
+            record,
         })
     }
 
@@ -487,6 +508,9 @@ impl InstanceConfig {
             "webSocketUrl": true,
             self.browser.options_key(): options,
         });
+        if self.record.is_some() {
+            always["se:recordVideo"] = Value::Bool(true);
+        }
         deep_merge(&mut always, &self.capabilities);
         json!({"capabilities": {"alwaysMatch": always}})
     }

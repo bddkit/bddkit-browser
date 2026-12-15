@@ -30,6 +30,9 @@ serde_json = "1.0"
 base64 = "0.22"
 url = "2"
 libc = "0.2"
+# SHA-256 and HMAC for SigV4. The version Cargo.lock already holds through
+# ureq -> rustls, so nothing new is fetched.
+ring = "0.17.14"
 
 [dev-dependencies]
 axum = { version = "0.8", features = ["ws"] }

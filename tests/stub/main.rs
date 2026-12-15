@@ -305,6 +305,7 @@ mod dom;
 mod elements;
 mod evidence;
 mod session;
+mod video;
 
 // ---- step indexes ----
 

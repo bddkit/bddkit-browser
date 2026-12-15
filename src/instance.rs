@@ -1,9 +1,9 @@
 //! One browser session for one feature file: opened on the file's first
 //! browser step, reset between its scenarios, closed when the file ends.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 #[cfg(unix)]
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
@@ -14,6 +14,7 @@ use crate::bidi::Bidi;
 use crate::config::{InstanceConfig, Mode};
 #[cfg(unix)]
 use crate::managed::{self, ManagedDriver};
+use crate::video::{self, Outcome, Recording};
 use crate::webdriver::{Driver, Session, SessionInfo};
 
 /// What `open` holds onto for the driver process it started, managed mode
@@ -37,6 +38,11 @@ pub struct Instance {
     /// The driver process this instance started, managed mode only.
     #[cfg(unix)]
     driver: Mutex<Option<ManagedDriver>>,
+    /// `record: true`: the session id and start time `file_end` needs.
+    recording: Option<Recording>,
+    /// `file_end` closes the session, and `drop_instance` follows it: the
+    /// second close must not send a second `DELETE`.
+    closed: AtomicBool,
 }
 
 /// Storage is cleared while the page is still on the application's origin:
@@ -80,6 +86,11 @@ impl Instance {
                     config.browser.browser_name()
                 )
             })?;
+        let recording = config.record.clone().map(|config| Recording {
+            config,
+            session_id: session.id.clone(),
+            started_at_unix_ms: video::now_ms(),
+        });
         let mut instance = Self {
             config,
             session,
@@ -89,6 +100,8 @@ impl Instance {
             doms: AtomicU32::new(0),
             #[cfg(unix)]
             driver: Mutex::new(driver),
+            recording,
+            closed: AtomicBool::new(false),
         };
         let (w, h) = instance.config.window;
         if let Err(e) = instance.session.set_window_rect(w, h) {
@@ -145,6 +158,9 @@ impl Instance {
     }
 
     pub fn close(&self) -> Result<(), String> {
+        if self.closed.swap(true, Ordering::SeqCst) {
+            return Ok(());
+        }
         if let Some(bidi) = &self.bidi {
             bidi.close();
         }
@@ -162,9 +178,30 @@ impl Instance {
         result
     }
 
-    /// `doctor --live`: open, read the browser's name and version, close.
+    /// `bddkit_file_end`: closes the session, which is what makes the Grid
+    /// finish the file, then collects it. Nothing to do without `record`.
+    pub fn file_end(&self, artifacts_dir: &Path) -> Outcome {
+        let Some(recording) = &self.recording else {
+            return Outcome::default();
+        };
+        let closed = self.close();
+        let mut outcome = recording.collect(artifacts_dir);
+        if let Err(error) = closed {
+            outcome.error = Some(match outcome.error {
+                Some(other) => format!("{error}; {other}"),
+                None => error,
+            });
+        }
+        outcome
+    }
+
+    /// `doctor --live`: open, read the browser's name and version, close. The
+    /// session is opened without `record`, or the Grid would write a video no
+    /// one collects.
     pub fn probe(config: &InstanceConfig) -> Result<(), String> {
-        let instance = Self::open(config.clone(), false)?;
+        let mut config = config.clone();
+        config.record = None;
+        let instance = Self::open(config, false)?;
         let result = if instance.info.browser_name.is_empty() {
             Err("the session opened but reported no browserName".to_string())
         } else {

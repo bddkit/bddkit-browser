@@ -2,7 +2,7 @@
 
 Agent orientation for this plugin repository.
 
-`bddkit-browser` is a plugin for `bddkit`, a Gherkin-based acceptance-testing tool in Rust: this plugin drives a real browser, headless or visible, over WebDriver and BiDi. It is a `cdylib` loaded by the host at run time; resource group: `browser`; plugin ABI 4 (`bddkit-plugin.json`). `README.md` is the tester-facing description of the steps.
+`bddkit-browser` is a plugin for `bddkit`, a Gherkin-based acceptance-testing tool in Rust: this plugin drives a real browser, headless or visible, over WebDriver and BiDi. It is a `cdylib` loaded by the host at run time; resource group: `browser`; plugin ABI 6 (`bddkit-plugin.json`). `README.md` is the tester-facing description of the steps.
 
 ## Where the contract lives
 
@@ -19,7 +19,7 @@ The authoring contract is `docs/plugin-authoring.md` in the `bddkit/bddkit` repo
 
 ## Layout
 
-`src/lib.rs` the exports and guard · `config.rs` instance config · `instance.rs` per-instance state · `steps.rs` step declarations and dispatch · `webdriver.rs` / `bidi.rs` the two protocols · `find.rs` Mink-style element lookup through WebDriver `find`, no JavaScript · `managed.rs` managed mode: Selenium Manager finds or downloads the browser and driver (Unix only in v1) · `reply.rs` reply shapes · `tests/stub/` a WebDriver stub, `tests/e2e.rs` a real browser · `examples/`, `docker-compose.yml` the browser stand.
+`src/lib.rs` the exports and guard · `config.rs` instance config · `instance.rs` per-instance state · `steps.rs` step declarations and dispatch · `webdriver.rs` / `bidi.rs` the two protocols · `find.rs` Mink-style element lookup through WebDriver `find`, no JavaScript · `managed.rs` managed mode: Selenium Manager finds or downloads the browser and driver (Unix only in v1) · `reply.rs` reply shapes · `video.rs` the session video: `record`/`video` config, collecting the Grid's file in `bddkit_file_end` · `sigv4.rs` AWS SigV4 on `ring` for an S3 store · `tests/stub/` a WebDriver stub, `tests/e2e.rs` a real browser · `examples/`, `docker-compose.yml` the browser stand.
 
 ## Dev workflow
 
