@@ -47,13 +47,56 @@ pub const STEPS: &[Step] = &[
 ];
 
 /// Arguments: text (`null` hides), x, y, seconds (`null`: no time limit),
-/// text colour, background colour.
+/// text colour, background colour (`null`: `auto`).
+///
+/// `auto` backing: the computed background layers under x,y (the element
+/// there and its ancestors, painted over white) decide, dark on a light page
+/// and light on a dark page, whichever contrasts more with the page. `auto`
+/// text: black or white, whichever contrasts more with the backing, so at
+/// least 4.5:1 (WCAG). Both are read from computed styles only: page pixels
+/// (images, gradients) are out of reach. Colours go through a 1x1 canvas, so
+/// any CSS colour syntax works (oklch, color-mix). The choice is the value of
+/// the host's `data-bddkit-note` attribute, `text|backing`, so a feature can
+/// check it.
 pub const SCRIPT: &str = r"
 const [text, x, y, seconds, color, background] = arguments;
 for (const old of document.querySelectorAll('[data-bddkit-note]')) old.remove();
 if (text === null) return;
+const DARK = '#1a1a1a', LIGHT = '#f5f5f5';
+const lum = ([r, g, b]) => {
+  const f = (c) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+};
+const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 })
+  .getContext('2d', { willReadFrequently: true });
+const paint = (layers) => {
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, 1, 1);
+  for (const c of layers) { ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); }
+  return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3));
+};
+const rgb = (css) => (CSS.supports('color', css) ? paint([css]) : null);
+const pageLum = () => {
+  const layers = [];
+  for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) {
+    const c = getComputedStyle(el).backgroundColor;
+    if (c !== 'rgba(0, 0, 0, 0)') layers.unshift(c);
+  }
+  return lum(paint(layers));
+};
+const pick = (l) => (ratio(l, lum([26, 26, 26])) >= ratio(l, lum([245, 245, 245])) ? DARK : LIGHT);
+let fg = color, bg = background;
+if (bg === null) {
+  const t = fg === null ? null : rgb(fg);
+  bg = pick(t ? lum(t) : pageLum());
+}
+if (fg === null) {
+  const b = rgb(bg);
+  fg = b && ratio(lum(b), 0) < ratio(lum(b), 1) ? '#ffffff' : '#000000';
+}
 const host = document.createElement('div');
-host.setAttribute('data-bddkit-note', '');
+host.setAttribute('data-bddkit-note', fg + '|' + bg);
 const force = (el, css) => {
   for (const [name, value] of Object.entries(css)) el.style.setProperty(name, value, 'important');
 };
@@ -65,7 +108,7 @@ force(host, {
 const box = document.createElement('div');
 force(box, {
   display: 'block', 'box-sizing': 'border-box', 'max-width': '40vw', padding: '10px 14px',
-  color, background, 'border-radius': '6px', 'box-shadow': '0 2px 10px rgba(0, 0, 0, 0.45)',
+  color: fg, background: bg, 'border-radius': '6px', 'box-shadow': '0 2px 10px rgba(0, 0, 0, 0.45)',
   font: '16px/1.4 sans-serif', 'white-space': 'pre-wrap', 'overflow-wrap': 'anywhere',
   'pointer-events': 'none',
 });
@@ -76,10 +119,11 @@ if (seconds !== null) setTimeout(() => host.remove(), Math.min(seconds * 1000, 2
 ";
 
 /// The `note:` block of an instance: colours and the default position.
+/// A colour that is `None` is chosen on the page (`auto`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteConfig {
-    pub text: String,
-    pub background: String,
+    pub text: Option<String>,
+    pub background: Option<String>,
     pub x: u32,
     pub y: u32,
 }
@@ -87,8 +131,8 @@ pub struct NoteConfig {
 impl Default for NoteConfig {
     fn default() -> Self {
         Self {
-            text: "#1a1a1a".to_string(),
-            background: "#fff8c5".to_string(),
+            text: None,
+            background: None,
             x: 16,
             y: 16,
         }
@@ -116,10 +160,13 @@ impl NoteConfig {
         ] {
             match block.get(key) {
                 None | Some(Value::Null) => {}
-                Some(Value::String(s)) if !s.trim().is_empty() => *slot = s.trim().to_string(),
+                Some(Value::String(s)) if s.trim().eq_ignore_ascii_case("auto") => *slot = None,
+                Some(Value::String(s)) if !s.trim().is_empty() => {
+                    *slot = Some(s.trim().to_string());
+                }
                 Some(_) => {
                     return Err(format!(
-                        "\"note.{key}\" must be a CSS colour, a non-empty string"
+                        "\"note.{key}\" must be a CSS colour or \"auto\", a non-empty string"
                     ));
                 }
             }
@@ -187,9 +234,18 @@ mod tests {
         let n =
             NoteConfig::parse(&json!({"note": {"background": "black", "x": 80}})).expect("parses");
         assert_eq!(
-            (n.background.as_str(), n.x, n.y, n.text.as_str()),
-            ("black", 80, 16, "#1a1a1a")
+            (n.background.as_deref(), n.x, n.y, n.text.as_deref()),
+            (Some("black"), 80, 16, None)
         );
+    }
+
+    #[test]
+    fn auto_is_the_default_and_can_be_written_out() {
+        let n = NoteConfig::parse(&json!({"note": {"text": "AUTO", "background": " auto "}}))
+            .expect("parses");
+        assert_eq!((n.text, n.background), (None, None));
+        let args = NoteConfig::default().show_args("hi", None, None);
+        assert_eq!(args[4..], [Value::Null, Value::Null]);
     }
 
     #[test]

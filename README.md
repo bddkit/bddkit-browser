@@ -47,7 +47,7 @@ resources:
       # window: 1280x800                 (default)
       # find_timeout_secs: 5             (default; 0 disables the wait)
       # on_failure: screenshot,console   (default: screenshot,console,network; add dom for the page source; "none" writes nothing)
-      # note: {text: "#1a1a1a", background: "#fff8c5", x: 16, y: 16}   (default colours and position of `I show a note`)
+      # note: {text: auto, background: auto, x: 16, y: 16}   (default; `auto` picks a dark or light backing from the page under the note, any CSS colour overrides it)
       # capabilities: {}                 (raw WebDriver capabilities merged on top of what the plugin builds)
     firefox:                           # managed mode: no url
       browser: firefox
