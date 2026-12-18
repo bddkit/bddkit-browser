@@ -47,6 +47,7 @@ resources:
       # window: 1280x800                 (default)
       # find_timeout_secs: 5             (default; 0 disables the wait)
       # on_failure: screenshot,console   (default: screenshot,console,network; add dom for the page source; "none" writes nothing)
+      # note: {text: "#1a1a1a", background: "#fff8c5", x: 16, y: 16}   (default colours and position of `I show a note`)
       # capabilities: {}                 (raw WebDriver capabilities merged on top of what the plugin builds)
     firefox:                           # managed mode: no url
       browser: firefox
@@ -138,6 +139,11 @@ Selectors are CSS by default; prefix with `xpath=` for an XPath expression, or `
 | 31 | assertion | `the last request to "<path>" should have status "<code>"` | the most recent request whose path starts with this has completed with this status |
 | 32 | action | `I dump the DOM` | writes the page's serialized HTML as `dom-<n>.html` into the artifacts directory |
 | 33 | action | `I dump the DOM of "<selector>"` | writes one element's `outerHTML` as `dom-<n>.html`; the selector is CSS, `xpath=` or `text=`, and the element must already be there |
+| 34 | action | `I show a note:` | draws the doc string as a note over the page, in a closed shadow root with `pointer-events: none`, so a click under it still lands; a new note replaces the old one |
+| 35 | action | `I show a note at <x>,<y>:` | the same, with the note's top left corner `x`,`y` pixels from the top left of the window |
+| 36 | action | `I show a note for <seconds> second(s):` | the same, and the note goes away after that long |
+| 37 | action | `I show a note at <x>,<y> for <seconds> second(s):` | both |
+| 38 | action | `I hide the note` | removes the note, if any |
 
 ## Waits
 
@@ -229,6 +235,7 @@ One browser session per feature file, opened on its first browser step and close
 3. **No iframes, tabs or alerts.** Every lookup runs against the top-level document of the current tab; there is no step to switch frames, open or close a tab, or handle a native `alert`/`confirm`/`prompt`.
 4. **Managed mode is Unix-only.** `Mode::Managed` on a non-Unix build fails naming `url` as the way forward; remote mode is unaffected everywhere.
 5. **DOM dumps are the serialized document, written raw.** `I dump the DOM` and `on_failure: dom` use the WebDriver page-source endpoint, which leaves out shadow roots and iframe contents; `I dump the DOM of` is the element's `outerHTML`, which has the same blind spot. Nothing is masked: hidden fields, CSRF tokens and attribute values end up in the file as they are, so keep the artifacts directory out of anything shared. `<n>` counts the dumps of that kind in the scenario, from 1, and starts over at the next scenario.
+6. **A note lasts until the page changes, and it is not masked.** A navigation, a reload or a form post removes the note and it does not come back; the scenario reset does too. The text is drawn on the page, so it is in the video and in screenshots, and a `<<variable>>` in it is shown and recorded as its real value. A modal `<dialog>`, a popover or a fullscreen element paints above it. The note's text reaches the event stream as an evidence record of kind `note` (`text`, `seconds`), so only a run that keeps evidence for the step has it. Notes work over WebDriver only.
 
 ## Example
 
