@@ -8,6 +8,7 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use url::Url;
 
+use crate::note::NoteConfig;
 use crate::video::{self, VideoConfig};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,6 +152,8 @@ pub struct InstanceConfig {
     /// `Some` when `record: true`: the Grid records each session and the file
     /// is collected when the feature file ends.
     pub record: Option<VideoConfig>,
+    /// The `note:` block: colours and the default position of a note.
+    pub note: NoteConfig,
 }
 
 /// One key of an instance body, as `parse` enforces it and as the manifest
@@ -270,6 +273,13 @@ const FIELDS: &[Field] = &[
         required: false,
         value_type: Some("nonscalar"),
         description: "where the Grid leaves the recording and what to do with it: from (a path or http(s) URL with {session_id}; required when record is true), mode (copy, the default, copies the file into the run's artifacts and deletes the source; link hands the host a link, or for a path copies it and keeps the source), wait_secs (how long to wait for the file, default 60), link_ttl (lifetime of a presigned link, such as 7d, the default; mode link with s3 only), s3 (access_key, secret_key, region, default us-east-1: SigV4 for MinIO or S3 over http(s)) or headers (request headers for copy; not together with s3)",
+        example: None,
+    },
+    Field {
+        name: "note",
+        required: false,
+        value_type: Some("nonscalar"),
+        description: "how `I show a note` draws: text (the text colour, default #1a1a1a), background (default #fff8c5) and x, y (the default position in pixels from the top left of the window, default 16, 16); a colour is any CSS colour",
         example: None,
     },
     Field {
@@ -478,6 +488,7 @@ impl InstanceConfig {
             Some(_) => return Err("\"capabilities\" must be a mapping".to_string()),
         };
         let record = video::parse(config, matches!(mode, Mode::Managed(_)))?;
+        let note = NoteConfig::parse(config)?;
         Ok(Self {
             browser,
             mode,
@@ -488,6 +499,7 @@ impl InstanceConfig {
             on_failure,
             capabilities,
             record,
+            note,
         })
     }
 

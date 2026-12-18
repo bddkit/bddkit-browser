@@ -11,6 +11,7 @@ use crate::bidi::{Bidi, Buffers};
 use crate::config::InstanceConfig;
 use crate::find::{self, Lookup};
 use crate::instance::Instance;
+use crate::note;
 use crate::reply::{self, Ctx, Diagnostic};
 use crate::webdriver::{Element, Strategy};
 
@@ -229,10 +230,18 @@ pub const STEPS: &[Step] = &[
     },
 ];
 
+/// Index of the first note step: `note::STEPS` follow `STEPS` in the list.
+const NOTE_FIRST: u32 = 34;
+const _: () = assert!(STEPS.len() == NOTE_FIRST as usize);
+
+/// `STEPS` first, then the Cucumber-expression steps of `note::STEPS`: the
+/// index of a step is its place in this list.
 pub fn steps_json() -> String {
-    let steps: Vec<Value> = STEPS
-        .iter()
-        .map(|s| serde_json::json!({"pattern": s.pattern, "group": "browser", "kind": s.kind, "negative": s.negative, "description": s.description}))
+    let regex = STEPS.iter().map(|s| ("pattern", s));
+    let expressions = note::STEPS.iter().map(|s| ("expression", s));
+    let steps: Vec<Value> = regex
+        .chain(expressions)
+        .map(|(key, s)| serde_json::json!({key: s.pattern, "group": "browser", "kind": s.kind, "negative": s.negative, "description": s.description}))
         .collect();
     Value::Array(steps).to_string()
 }
@@ -314,9 +323,20 @@ pub fn route(instance: &Instance, index: u32, req: &Request) -> String {
     {
         return reply::fatal("<<null>> has no meaning in a browser", &[]);
     }
-    match run(instance, index, req) {
-        Ok(vars) if vars.is_empty() => reply::passed(),
-        Ok(vars) => reply::passed_with(&Value::Object(vars)),
+    let outcome = if index >= NOTE_FIRST {
+        run_note(instance, index, req)
+            .map(|diagnostics| reply::passed_with_diagnostics(&diagnostics))
+    } else {
+        run(instance, index, req).map(|vars| {
+            if vars.is_empty() {
+                reply::passed()
+            } else {
+                reply::passed_with(&Value::Object(vars))
+            }
+        })
+    };
+    match outcome {
+        Ok(passed) => passed,
         Err(Fail { status, error }) => {
             let diagnostics = evidence(instance, req);
             match status {
@@ -722,6 +742,37 @@ fn run_browser_log(
     Ok(vars)
 }
 
+/// The note steps: draw, replace or remove the note. A shown note is
+/// recorded as evidence for the event stream.
+fn run_note(instance: &Instance, index: u32, req: &Request) -> Result<Vec<Diagnostic>, Fail> {
+    let number = |n: usize| {
+        req.arg(n)
+            .parse::<u32>()
+            .map_err(|_| fatal(format!("{:?} is not a whole number", req.arg(n))))
+    };
+    let (at, seconds) = match index {
+        34 => (None, None),
+        35 => (Some((number(0)?, number(1)?)), None),
+        36 => (None, Some(number(0)?)),
+        37 => (Some((number(0)?, number(1)?)), Some(number(2)?)),
+        38 => {
+            instance.session.execute(note::SCRIPT, &note::hide_args())?;
+            return Ok(Vec::new());
+        }
+        other => return Err(unknown_step(other)),
+    };
+    let text = req
+        .docstring
+        .as_deref()
+        .ok_or_else(|| fatal("`I show a note` needs a doc string with the note's text"))?;
+    // The host keeps the doc string's leading and trailing newline.
+    let text = text.strip_prefix('\n').unwrap_or(text);
+    let text = text.strip_suffix('\n').unwrap_or(text);
+    let args = instance.config.note.show_args(text, at, seconds);
+    instance.session.execute(note::SCRIPT, &args)?;
+    Ok(vec![note::record(text, seconds)])
+}
+
 /// The page, or one element of it, written out as an artifact.
 fn run_dom_dump(instance: &Instance, index: u32, req: &Request) -> Result<(), Fail> {
     let html = if index == 32 {
@@ -814,10 +865,10 @@ mod tests {
         let steps: Vec<Value> = serde_json::from_str(&steps_json()).expect("JSON");
         assert_eq!(
             steps.len(),
-            34,
-            "phase 1 declares 26 steps, task 11 adds 6, issue 96 adds 2; append, never reorder"
+            39,
+            "phase 1 declares 26 steps, task 11 adds 6, issue 96 adds 2, issue 42 adds 5 expressions; append, never reorder"
         );
-        for (i, s) in steps.iter().enumerate() {
+        for (i, s) in steps.iter().enumerate().take(NOTE_FIRST as usize) {
             let p = s["pattern"].as_str().expect("pattern");
             assert!(
                 p.starts_with('^') && p.ends_with('$'),

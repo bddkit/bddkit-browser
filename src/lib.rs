@@ -8,6 +8,7 @@ mod find;
 mod instance;
 #[cfg(unix)]
 mod managed;
+mod note;
 mod reply;
 mod sigv4;
 mod steps;
