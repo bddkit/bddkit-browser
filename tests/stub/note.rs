@@ -31,13 +31,7 @@ fn a_note_goes_to_the_page_as_an_argument_never_as_script_text() {
     assert_eq!(body["args"][0], text);
     assert_eq!(
         body["args"].as_array().expect("args")[1..6],
-        [
-            json!(16),
-            json!(16),
-            Value::Null,
-            json!("#1a1a1a"),
-            json!("#fff8c5")
-        ]
+        [json!(16), json!(16), Value::Null, Value::Null, Value::Null]
     );
     let script = body["script"].as_str().expect("script");
     assert!(

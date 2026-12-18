@@ -279,7 +279,7 @@ const FIELDS: &[Field] = &[
         name: "note",
         required: false,
         value_type: Some("nonscalar"),
-        description: "how `I show a note` draws: text (the text colour, default #1a1a1a), background (default #fff8c5) and x, y (the default position in pixels from the top left of the window, default 16, 16); a colour is any CSS colour",
+        description: "how `I show a note` draws: text (the text colour) and background, each a CSS colour or auto (the default: a dark or light backing chosen from the page under the note, black or white text), and x, y (the default position in pixels from the top left of the window, default 16, 16)",
         example: None,
     },
     Field {
