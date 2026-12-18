@@ -78,6 +78,7 @@ default_browser: chrome
 | `find_timeout_secs` | no | `5` |
 | `on_failure` | no | `screenshot,console,network` |
 | `capabilities` | no | `{}` |
+| `note` | no | `{text: auto, background: auto, x: 16, y: 16}`; see On-page notes |
 | `record` | no | `false`; remote mode only, see Session video |
 | `video` | no | none; required with `record: true`, see Session video |
 
@@ -225,6 +226,48 @@ Limits:
 - If the session fails to open its window after the Grid has started recording, the video stays at the source. The same holds when the run is interrupted: the plugin only closes the session.
 - The recording starts when the Grid notices the session, so a position in the video is accurate to about one or two seconds.
 - Not checked by `doctor --live`: it opens its session without `record`, and a store has no reliable "exists" probe.
+
+## On-page notes
+
+A note is a short text drawn over the page, so a recorded video explains what happens off screen: data rewritten in the database, a cron job started. A comment in the feature file never reaches the video; a note does.
+
+```gherkin
+When I show a note:
+  """
+  The nightly job has just rewritten last month's balances.
+  """
+And I show a note at 80,150 for 5 seconds:
+  """
+  Back on the page after the job.
+  """
+And I hide the note
+```
+
+The steps are 34–38 in the table above. `I show a note:` takes the text from the doc string and puts the note at the configured position; `at <x>,<y>` gives the top left corner in pixels from the top left of the window; `for <seconds> second(s)` removes the note after that long. `I hide the note` removes it at once and does nothing when there is none. A new note replaces the old one, so there is at most one on the page. A `<<variable>>` in the text is interpolated as in any other step.
+
+A note stays until the next note, `I hide the note`, its `for` time, or the end of the scenario. A navigation, a reload or a form post also removes it (see Known limits, item 6). The note is one element in a closed shadow root with `pointer-events: none`: a click goes through it, and the element-covered check of a click step does not see it. It is drawn in screenshots and in the session video. The text is not page content, so `the page should contain` does not find it.
+
+The `note` block of an instance sets the look and the default position:
+
+```yaml
+resources:
+  browser:
+    chrome:
+      browser: chrome
+      note: {text: auto, background: auto, x: 16, y: 16}
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `text` | `auto` | the text colour: any CSS colour, or `auto` |
+| `background` | `auto` | the backing colour: any CSS colour, or `auto` |
+| `x`, `y` | `16`, `16` | the default position in pixels, non-negative integers |
+
+The note always has its own backing and a shadow, so it reads on any page. With `auto`, the backing is a dark or a light colour, whichever contrasts more with the page under the note's position. The plugin reads the computed background of the element there and of its ancestors, painted over white. Images and gradients are out of reach: on such a page set `background` yourself. With `auto` text, the text is black or white, whichever contrasts more with the backing, at a WCAG ratio of at least 4.5:1. A colour you set wins over `auto`. With an explicit `text` and an `auto` background, the backing is chosen against the text colour. There are no colour options on a step: only the instance config overrides the colours. Any CSS colour syntax works, `oklch()` and `color-mix()` included.
+
+The chosen colours are the value of the `data-bddkit-note` attribute on the note's host element, written `text|backing`, so a scenario can check them with `I execute the script`; `examples/features/notes.feature` does so.
+
+The note steps are not `utility` steps: a note explains the scenario to a human, so a viewer of the event stream does not fold it away. The note's text reaches the event stream as an evidence record of kind `note`. Notes work over WebDriver only and are not masked (Known limits, item 6).
 
 ## Parallel runs
 
