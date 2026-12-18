@@ -145,6 +145,8 @@ Selectors are CSS by default; prefix with `xpath=` for an XPath expression, or `
 | 37 | action | `I show a note at <x>,<y> for <seconds> second(s):` | both |
 | 38 | action | `I hide the note` | removes the note, if any |
 
+The screenshot, the three `I read …` steps and the console, network and DOM dumps are `utility` steps: they only store a value or record evidence and check nothing, so a viewer of the event stream can fold them away. `bddkit steps list --json` shows `"utility": true` on them. The mark is read by a bddkit release newer than 0.7.0; an older host ignores it and the steps run unchanged. The click, fill, navigation and script steps, the assertions and the note steps are not marked: the others are what a scenario says, and a note explains the scenario to a human.
+
 ## Waits
 
 An action that looks up an element (2–13) waits up to `find_timeout_secs` for it to appear, polling every 100 ms; `0` disables the wait and the action fails immediately on a missing element. An assertion (15–25, 29–31) looks exactly once — it never polls on its own — so a condition that has not settled yet (a click that triggers an async render, a request still in flight) is armed with the host's own eventual assertion: `I expect the next assertion to pass within "N" seconds`. The dump/read-status steps (26–28) read the console and network buffers as they stand at that instant and never wait either — arm an eventual assertion (30 or 31) first when the request they need might still be in flight. The DOM dumps (32–33) take the page as it is at that instant too, and `I dump the DOM of` fails at once, without waiting, on a missing element — arm an eventual assertion about the element first when it may not have rendered yet.
