@@ -304,6 +304,7 @@ mod console_network;
 mod dom;
 mod elements;
 mod evidence;
+mod note;
 mod session;
 mod video;
 
@@ -342,6 +343,11 @@ const SENT_REQUEST: u32 = 30;
 const LAST_STATUS: u32 = 31;
 const DUMP_DOM: u32 = 32;
 const DUMP_DOM_OF: u32 = 33;
+const NOTE: u32 = 34;
+const NOTE_AT: u32 = 35;
+const NOTE_FOR: u32 = 36;
+const NOTE_AT_FOR: u32 = 37;
+const NOTE_HIDE: u32 = 38;
 
 /// `INSTANCES` (in `src/lib.rs`) is one process-wide table, and cargo runs
 /// this binary's `#[test]` functions on several threads by default. Every

@@ -25,6 +25,8 @@ pub struct Diagnostic {
     pub media_type: Option<&'static str>,
     /// When the recording began, by this machine's clock.
     pub started_at_unix_ms: Option<u64>,
+    /// `false`: evidence only, kept out of the console dump.
+    pub in_dump: Option<bool>,
 }
 
 impl Diagnostic {
@@ -37,6 +39,17 @@ impl Diagnostic {
             url: None,
             media_type: None,
             started_at_unix_ms: None,
+            in_dump: None,
+        }
+    }
+
+    /// An on-page note shown by a step: `content` is JSON text with the note's
+    /// `text` and `seconds`. Evidence only, so a failure dump never repeats it.
+    pub fn note(content: String) -> Self {
+        Self {
+            content: Some(content),
+            in_dump: Some(false),
+            ..Self::new("Note", "note")
         }
     }
 
@@ -103,6 +116,9 @@ impl Diagnostic {
         if let Some(ms) = self.started_at_unix_ms {
             v["started_at_unix_ms"] = json!(ms);
         }
+        if let Some(in_dump) = self.in_dump {
+            v["in_dump"] = json!(in_dump);
+        }
         v
     }
 }
@@ -151,6 +167,12 @@ pub fn with_secrets(result: Result<(), String>, secrets: &[String]) -> String {
 
 pub fn passed() -> String {
     r#"{"status":"passed"}"#.to_string()
+}
+
+/// A passed step that hands back evidence; the host drops it unless the run
+/// keeps evidence for the step.
+pub fn passed_with_diagnostics(diagnostics: &[Diagnostic]) -> String {
+    json!({"status": "passed", "diagnostics": diagnostics_json(diagnostics)}).to_string()
 }
 
 pub fn passed_with(vars: &Value) -> String {
