@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.3](https://github.com/bddkit/bddkit-browser/compare/v0.4.2...v0.4.3) - 2026-12-18
+
+### Added
+
+- *(steps)* mark the read and evidence steps as utility ([#44](https://github.com/bddkit/bddkit-browser/pull/44))
+- *(note)* auto contrast for the note's colours
+- *(note)* on-page note steps
+
+### Other
+
+- *(note)* on-page notes section, steps, colours and auto contrast ([#45](https://github.com/bddkit/bddkit-browser/pull/45))
+- note steps, note config key and limits in the README
+
 ## [0.4.2](https://github.com/bddkit/bddkit-browser/compare/v0.4.1...v0.4.2) - 2026-12-15
 
 ### Added
