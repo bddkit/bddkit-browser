@@ -1,0 +1,20 @@
+# The suite for the Kubernetes stand in k8s-minio.yaml, run from the
+# repository root:
+#   APP_URL=http://<address of the node>:3000 bddkit run --config examples/video/minio.yaml examples/features/login.feature
+# VIDEO_MODE=link leaves the file in MinIO and returns a presigned address.
+paths: [../features]
+concurrency: 1
+resources:
+  browser:
+    chrome:
+      browser: chrome
+      url: http://localhost:4445
+      base_url: ${APP_URL}
+      headless: false                 # the recorder films the screen of the node
+      record: true
+      video:
+        from: http://localhost:9200/videos/{session_id}.mp4
+        mode: ${VIDEO_MODE:-copy}
+        s3:
+          access_key: bddkit
+          secret_key: bddkit-secret

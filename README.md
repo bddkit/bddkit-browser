@@ -168,7 +168,7 @@ Between scenarios in the same feature file, the plugin clears `localStorage` and
 
 ## Session video
 
-`record: true` asks a Selenium Grid to record each session (`se:recordVideo: true` in the session capabilities; your own `capabilities` still merge on top and can override it). When the feature file ends the plugin closes the session, which is what lets the Grid finish the file, then collects it from the place the Grid leaves it and returns it to `bddkit` as a `media` event of the event stream. One session is one video: a file that used two browser instances has two. Remote mode only: `record: true` with no `url` is refused, because managed mode has no Grid to record. Set `headless: false` too: the Grid records its virtual screen, and a headless browser draws nothing on it, so the video shows an empty desktop.
+`record: true` asks a Selenium Grid to record each session (`se:recordVideo: true` in the session capabilities; your own `capabilities` still merge on top and can override it). When the feature file ends the plugin closes the session, which is what lets the Grid finish the file, then collects it from the place the Grid leaves it and returns it to `bddkit` as a `media` event of the event stream. One session is one video: a file that used two browser instances has two. Remote mode only: `record: true` with no `url` is refused, because managed mode has no Grid to record. Set `headless: false` too: the Grid records its virtual screen, and a headless browser draws nothing on it, so the video shows an empty desktop. Two runnable stands, one with a mounted folder (docker compose) and one with MinIO on Kubernetes, are in `examples/video/`.
 
 ```yaml
 resources:

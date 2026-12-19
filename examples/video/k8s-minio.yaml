@@ -1,0 +1,64 @@
+# A Selenium Grid that records every session and uploads the file to MinIO.
+#   kubectl apply -f examples/video/k8s-minio.yaml
+#   kubectl -n bddkit-video get pods
+#   kubectl delete namespace bddkit-video
+# The Grid answers on port 4445 and MinIO on 9200 of the node, through
+# hostPort. Credentials are placeholders: change them in both pods.
+apiVersion: v1
+kind: Namespace
+metadata: {name: bddkit-video}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: minio, namespace: bddkit-video, labels: {app: minio}}
+spec:
+  containers:
+    - name: minio
+      image: bitnami/minio@sha256:451fe6858cb770cc9d0e77ba811ce287420f781c7c1b806a386f6896471a349c
+      env:
+        - {name: MINIO_ROOT_USER, value: bddkit}
+        - {name: MINIO_ROOT_PASSWORD, value: bddkit-secret}
+        - {name: MINIO_DEFAULT_BUCKETS, value: videos}
+      ports:
+        - {containerPort: 9000, hostPort: 9200}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: minio, namespace: bddkit-video}
+spec:
+  selector: {app: minio}
+  ports: [{port: 9000}]
+---
+# One pod, two containers: the recorder reads the browser's screen over
+# localhost. The browser and the recorder come from the same docker-selenium
+# release; do not mix their versions.
+apiVersion: v1
+kind: Pod
+metadata: {name: grid, namespace: bddkit-video}
+spec:
+  containers:
+    - name: chrome
+      image: selenium/standalone-chrome:4.27.0-20241204
+      env:
+        - {name: SE_NODE_MAX_SESSIONS, value: "1"}
+      ports:
+        - {containerPort: 4444, hostPort: 4445}
+      volumeMounts: [{name: shm, mountPath: /dev/shm}]
+    - name: video
+      image: selenium/video:ffmpeg-7.1-20241204
+      env:
+        - {name: DISPLAY_CONTAINER_NAME, value: localhost}
+        - {name: SE_VIDEO_RECORD_STANDALONE, value: "true"}
+        - {name: SE_VIDEO_FILE_NAME, value: auto}
+        - {name: SE_VIDEO_UPLOAD_ENABLED, value: "true"}
+        - {name: SE_UPLOAD_DESTINATION_PREFIX, value: "s3://videos"}
+        - {name: RCLONE_CONFIG_S3_TYPE, value: s3}
+        - {name: RCLONE_CONFIG_S3_PROVIDER, value: Minio}
+        - {name: RCLONE_CONFIG_S3_ENDPOINT, value: "http://minio:9000"}
+        - {name: RCLONE_CONFIG_S3_ACCESS_KEY_ID, value: bddkit}
+        - {name: RCLONE_CONFIG_S3_SECRET_ACCESS_KEY, value: bddkit-secret}
+        - {name: RCLONE_CONFIG_S3_FORCE_PATH_STYLE, value: "true"}
+        - {name: RCLONE_CONFIG_S3_NO_CHECK_BUCKET, value: "true"}
+  volumes:
+    - name: shm
+      emptyDir: {medium: Memory, sizeLimit: 2Gi}
