@@ -201,18 +201,22 @@ fn router() -> Router {
 async fn main() {
     let mut args = std::env::args().skip(1);
     let mut port: u16 = 3000;
+    let mut host = String::from("127.0.0.1");
     while let Some(arg) = args.next() {
         if arg == "--port" {
             port = args.next().and_then(|p| p.parse().ok()).unwrap_or(port);
+        } else if arg == "--host" {
+            host = args.next().unwrap_or(host);
         }
     }
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+    let listener = tokio::net::TcpListener::bind((host.as_str(), port))
         .await
         .expect("bind");
     // The first line of stdout is the port: `--port 0` lets a test pick a free one.
     println!("{}", listener.local_addr().expect("addr").port());
     eprintln!(
-        "bddkit demo site on http://127.0.0.1:{}",
+        "bddkit demo site on http://{}:{}",
+        host,
         listener.local_addr().expect("addr").port()
     );
     axum::serve(listener, router()).await.expect("serve");
