@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.4](https://github.com/bddkit/bddkit-browser/compare/v0.4.3...v0.4.4) - 2026-12-19
+
+### Added
+
+- *(examples)* --host option for the demo site ([#47](https://github.com/bddkit/bddkit-browser/pull/47))
+
+### Other
+
+- session video stands for a mounted folder and for MinIO on Kubernetes ([#47](https://github.com/bddkit/bddkit-browser/pull/47))
+- *(readme)* minimum bddkit is 0.7.0, the first release that accepts plugin ABI 6 ([#46](https://github.com/bddkit/bddkit-browser/pull/46))
+
 ## [0.4.3](https://github.com/bddkit/bddkit-browser/compare/v0.4.2...v0.4.3) - 2026-12-18
 
 ### Added
