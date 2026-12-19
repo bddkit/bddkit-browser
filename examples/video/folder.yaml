@@ -1,0 +1,16 @@
+# The suite for the compose stand in docker-compose.yml, run from the
+# repository root:
+#   APP_URL=http://host.docker.internal:3000 bddkit run --config examples/video/folder.yaml examples/features/login.feature
+# VIDEOS_DIR is the folder the stand mounts, /tmp/videos by default.
+paths: [../features]
+concurrency: 1
+resources:
+  browser:
+    chrome:
+      browser: chrome
+      url: http://localhost:4445
+      base_url: ${APP_URL}
+      headless: false                 # the recorder films the screen of the node
+      record: true
+      video:
+        from: ${VIDEOS_DIR:-/tmp/videos}/{session_id}.mp4
