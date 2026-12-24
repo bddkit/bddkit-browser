@@ -317,6 +317,7 @@ pub fn artifacts() -> tempfile::TempDir {
     tempfile::tempdir().expect("tempdir")
 }
 
+mod cdp;
 mod console_network;
 mod dom;
 mod elements;

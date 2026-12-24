@@ -90,6 +90,10 @@ impl From<backend::Error> for Fail {
 
 pub fn route(instance: &Instance, index: u32, req: &Request) -> String {
     instance.backend.set_debug(req.ctx.debug);
+    if let Some(reason) = instance.backend.steps_refusal() {
+        let last: Vec<_> = instance.backend.last_exchange().into_iter().collect();
+        return reply::fatal(reason, &last);
+    }
     if req
         .args
         .iter()

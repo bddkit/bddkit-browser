@@ -88,11 +88,6 @@ pub enum Mode {
     },
     Managed(Managed),
     /// `protocol: cdp`: the CDP endpoint and the bearer token for it.
-    // Nothing connects yet (bddkit-browser#24), so only tests read these.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "read by the CDP backend, bddkit-browser#24")
-    )]
     Cdp {
         url: Url,
         token: Option<String>,
@@ -272,7 +267,7 @@ const FIELDS: &[Field] = &[
         name: "browser",
         required: true,
         value_type: None,
-        description: "chrome, firefox, edge or obscura (obscura is not ready: its config is checked, a session cannot be opened yet)",
+        description: "chrome, firefox, edge or obscura",
         example: Some("chrome"),
     },
     Field {
