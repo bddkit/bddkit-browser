@@ -253,6 +253,23 @@ pub fn config_for(stub: &Stub, extra: Value) -> Value {
     json!({"group": "browser", "instance": "main", "config": cfg, "options": {}})
 }
 
+/// The token and the video secrets reach the host whether the config is
+/// accepted or refused.
+#[test]
+fn validate_config_returns_the_token_beside_the_video_secrets() {
+    for (browser, accepted) in [("obscura", true), ("chrome", false)] {
+        let request = json!({"group": "browser", "instance": "main", "options": {}, "config": {
+            "browser": browser, "url": "ws://127.0.0.1:9222", "token": "tok-1",
+            "video": {"from": "http://h/{session_id}.mp4", "headers": {"X-Key": "hdr-1"}},
+        }});
+        let r = take(bddkit_browser::bddkit_validate_config(
+            c(&request.to_string()).as_ptr(),
+        ));
+        assert_eq!(r["ok"], accepted, "{r}");
+        assert_eq!(r["secrets"], json!(["hdr-1", "tok-1"]), "{r}");
+    }
+}
+
 pub fn init(stub: &Stub, extra: Value) -> u64 {
     let r = take(bddkit_browser::bddkit_init_instance(
         c(&config_for(stub, extra).to_string()).as_ptr(),

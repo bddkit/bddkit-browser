@@ -106,7 +106,7 @@ pub extern "C" fn bddkit_validate_config(request: *const c_char) -> *mut c_char 
         };
         reply::with_secrets(
             config::InstanceConfig::parse(&value["config"]).map(|_| ()),
-            &video::secrets(&value["config"]),
+            &config::secrets(&value["config"]),
         )
     })
 }
