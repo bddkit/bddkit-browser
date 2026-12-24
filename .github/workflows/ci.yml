@@ -16,7 +16,7 @@ env:
   HOST_TAG: v0.7.0
   # The HTTP steps of the examples come from the `api` plugin, not the host.
   # Pinned for the same reason as HOST_TAG.
-  API_VERSION: 0.2.0
+  API_VERSION: 0.3.0
 
 jobs:
   test:
