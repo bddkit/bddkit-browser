@@ -59,6 +59,13 @@ impl Instance {
         let (url, binary, driver): (Url, Option<PathBuf>, Option<DriverHandle>) = match &config.mode
         {
             Mode::Remote { url } => (url.clone(), None, None),
+            // Before anything opens: a CDP endpoint must never be sent WebDriver.
+            Mode::Cdp { .. } => {
+                return Err(
+                    "protocol cdp is not ready: this build of the plugin checks an obscura config but cannot open a session yet"
+                        .to_string(),
+                );
+            }
             #[cfg(unix)]
             Mode::Managed(m) => {
                 let resolved = managed::resolve(config.browser, m)?;
@@ -179,5 +186,28 @@ impl Instance {
         let result = instance.backend.check_identity();
         instance.close()?;
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cdp_instance_is_refused_without_touching_the_endpoint() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        listener.set_nonblocking(true).expect("nonblocking");
+        let url = format!("http://{}", listener.local_addr().expect("address"));
+        let config = InstanceConfig::parse(&serde_json::json!({"browser": "obscura", "url": url}))
+            .expect("valid");
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || done.send(Instance::open(config, false).map(|_| ())));
+        let outcome = result.recv_timeout(Duration::from_secs(3));
+        assert!(
+            listener.accept().is_err(),
+            "open connected to the CDP endpoint"
+        );
+        let error = outcome.expect("open returns at once").expect_err("refused");
+        assert!(error.contains("protocol cdp is not ready"), "{error}");
     }
 }

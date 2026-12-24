@@ -16,6 +16,7 @@ pub enum Browser {
     Chrome,
     Firefox,
     Edge,
+    Obscura,
 }
 
 impl Browser {
@@ -24,6 +25,7 @@ impl Browser {
             "chrome" => Some(Self::Chrome),
             "firefox" => Some(Self::Firefox),
             "edge" => Some(Self::Edge),
+            "obscura" => Some(Self::Obscura),
             _ => None,
         }
     }
@@ -34,6 +36,7 @@ impl Browser {
             Self::Chrome => "chrome",
             Self::Firefox => "firefox",
             Self::Edge => "MicrosoftEdge",
+            Self::Obscura => "obscura",
         }
     }
 
@@ -43,6 +46,7 @@ impl Browser {
             Self::Chrome => "goog:chromeOptions",
             Self::Firefox => "moz:firefoxOptions",
             Self::Edge => "ms:edgeOptions",
+            Self::Obscura => unreachable!("parse pairs obscura with cdp only"),
         }
     }
 
@@ -50,6 +54,7 @@ impl Browser {
         match self {
             Self::Chrome | Self::Edge => "--headless=new",
             Self::Firefox => "-headless",
+            Self::Obscura => unreachable!("parse pairs obscura with cdp only"),
         }
     }
 
@@ -59,6 +64,7 @@ impl Browser {
             Self::Chrome => "chrome",
             Self::Firefox => "firefox",
             Self::Edge => "edge",
+            Self::Obscura => unreachable!("parse refuses managed mode for obscura"),
         }
     }
 }
@@ -77,8 +83,20 @@ pub struct Managed {
 /// Where the browser comes from.
 #[derive(Debug, Clone)]
 pub enum Mode {
-    Remote { url: Url },
+    Remote {
+        url: Url,
+    },
     Managed(Managed),
+    /// `protocol: cdp`: the CDP endpoint and the bearer token for it.
+    // Nothing connects yet (bddkit-browser#24), so only tests read these.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by the CDP backend, bddkit-browser#24")
+    )]
+    Cdp {
+        url: Url,
+        token: Option<String>,
+    },
 }
 
 const MANAGED_KEYS: [&str; 6] = [
@@ -96,6 +114,86 @@ pub fn expand_home(s: &str) -> PathBuf {
         Some(rest) => Path::new(&std::env::var("HOME").unwrap_or_default()).join(rest),
         None => PathBuf::from(s),
     }
+}
+
+/// The browser and the protocol that drives it: the `browser` and `protocol`
+/// keys. A pair outside the supported ones is refused, so the browser alone
+/// then tells the protocol: obscura is CDP, the rest are `WebDriver`.
+fn parse_browser(config: &Value) -> Result<Browser, String> {
+    let raw = required_string(config, "browser")?;
+    let browser = Browser::parse(&raw).ok_or_else(|| {
+        format!("\"browser\" must be chrome, firefox, edge or obscura, got {raw:?}")
+    })?;
+    let cdp = match optional_string(config, "protocol")?.as_deref() {
+        None => browser == Browser::Obscura,
+        Some("cdp") => true,
+        Some("webdriver") => false,
+        Some(other) => {
+            return Err(format!(
+                "\"protocol\" must be webdriver or cdp, got {other:?}"
+            ));
+        }
+    };
+    if cdp != (browser == Browser::Obscura) {
+        let protocol = if cdp { "cdp" } else { "webdriver" };
+        return Err(format!(
+            "browser {raw} with protocol {protocol} is not supported yet: obscura runs over cdp; chrome, firefox and edge over webdriver"
+        ));
+    }
+    Ok(browser)
+}
+
+fn refuse_managed_keys(config: &Value) -> Result<(), String> {
+    match MANAGED_KEYS
+        .iter()
+        .find(|k| config.get(**k).is_some_and(|v| !v.is_null()))
+    {
+        Some(key) => Err(format!(
+            "\"{key}\" is a managed-mode key and cannot be set beside \"url\": a remote endpoint owns its own browsers"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// `protocol: cdp`, which only obscura speaks: the endpoint, the token and the
+/// keys that mean nothing without a `WebDriver` session.
+fn parse_cdp(config: &Value) -> Result<Mode, String> {
+    let url = optional_string(config, "url")?
+        .filter(|u| !u.is_empty())
+        .ok_or("obscura has no managed mode yet: set \"url\" to its CDP endpoint")?;
+    refuse_managed_keys(config)?;
+    let url = parse_url_with_host(&url, "url")?;
+    // The scheme alone is named: the URL may carry credentials.
+    match url.scheme() {
+        "ws" | "http" => {}
+        scheme @ ("wss" | "https") => {
+            return Err(format!(
+                "\"url\" must be ws:// or http:// with protocol cdp, got {scheme}://: there is no TLS in this build"
+            ));
+        }
+        scheme => {
+            return Err(format!(
+                "\"url\" must be ws:// or http:// with protocol cdp, got {scheme}://"
+            ));
+        }
+    }
+    if let Some(key) = ["capabilities", "headless"]
+        .into_iter()
+        .find(|k| config.get(k).is_some_and(|v| !v.is_null()))
+    {
+        return Err(format!("\"{key}\" means nothing to obscura; remove it"));
+    }
+    if optional_bool(config, "record", false)? {
+        return Err(
+            "\"record\" is not available with obscura: the session video needs Selenium Grid"
+                .to_string(),
+        );
+    }
+    let token = optional_string(config, "token")?;
+    if token.as_deref() == Some("") {
+        return Err("\"token\" must not be empty; omit it for no authorization".to_string());
+    }
+    Ok(Mode::Cdp { url, token })
 }
 
 /// What a failed step writes into `artifacts_dir`, beside the URL/title and
@@ -174,15 +272,29 @@ const FIELDS: &[Field] = &[
         name: "browser",
         required: true,
         value_type: None,
-        description: "chrome, firefox or edge",
+        description: "chrome, firefox, edge or obscura (obscura is not ready: its config is checked, a session cannot be opened yet)",
         example: Some("chrome"),
+    },
+    Field {
+        name: "protocol",
+        required: false,
+        value_type: None,
+        description: "webdriver or cdp; defaults to what the browser speaks: cdp for obscura, webdriver for chrome, firefox and edge. No other pair is supported yet",
+        example: Some("webdriver"),
     },
     Field {
         name: "url",
         required: false,
         value_type: None,
-        description: "WebDriver endpoint to connect to (remote mode): a Selenium Grid, a selenium/standalone-* container, a vendor cloud; http:// or https://. If the driver then advertises BiDi at wss://, the console and network steps stay unavailable. Omit it for managed mode, where the plugin brings the browser through Selenium Manager",
+        description: "WebDriver endpoint to connect to (remote mode): a Selenium Grid, a selenium/standalone-* container, a vendor cloud; http:// or https://. If the driver then advertises BiDi at wss://, the console and network steps stay unavailable. Omit it for managed mode, where the plugin brings the browser through Selenium Manager. With protocol cdp it is required and is the CDP endpoint: ws://, used as is, or http://, resolved through /json/version when the session opens; no TLS",
         example: Some("http://localhost:4444"),
+    },
+    Field {
+        name: "token",
+        required: false,
+        value_type: None,
+        description: "protocol cdp only: sent as Authorization: Bearer <token>; masked by the host's privacy filter",
+        example: Some("${OBSCURA_TOKEN}"),
     },
     Field {
         name: "version",
@@ -237,7 +349,7 @@ const FIELDS: &[Field] = &[
         name: "headless",
         required: false,
         value_type: Some("boolean"),
-        description: "run without a window; defaults to true. Set false, or drive it from an environment variable with ${BROWSER_HEADLESS:-true}, to watch the browser",
+        description: "run without a window; defaults to true. Set false, or drive it from an environment variable with ${BROWSER_HEADLESS:-true}, to watch the browser. Refused with obscura",
         example: Some("false"),
     },
     Field {
@@ -265,7 +377,7 @@ const FIELDS: &[Field] = &[
         name: "record",
         required: false,
         value_type: Some("boolean"),
-        description: "Selenium Grid only: ask the Grid to record each session (se:recordVideo) and collect the file when the feature file ends, as set by video; defaults to false. Drive it from an environment variable with ${BDDKIT_UI_RECORD_VIDEO:-false}. The video is not masked",
+        description: "Selenium Grid only: ask the Grid to record each session (se:recordVideo) and collect the file when the feature file ends, as set by video; defaults to false. Drive it from an environment variable with ${BDDKIT_UI_RECORD_VIDEO:-false}. The video is not masked. Refused with obscura when true",
         example: Some("true"),
     },
     Field {
@@ -286,7 +398,7 @@ const FIELDS: &[Field] = &[
         name: "capabilities",
         required: false,
         value_type: Some("nonscalar"),
-        description: "raw WebDriver capabilities merged on top of what the plugin builds; objects merge, arrays concatenate, scalars replace",
+        description: "raw WebDriver capabilities merged on top of what the plugin builds; objects merge, arrays concatenate, scalars replace. Refused with obscura",
         example: None,
     },
 ];
@@ -383,6 +495,20 @@ pub fn deep_merge(base: &mut Value, over: &Value) {
     }
 }
 
+/// Values the host must never print, taken from the body as written so that a
+/// refused config is masked too.
+pub fn secrets(config: &Value) -> Vec<String> {
+    let mut out = video::secrets(config);
+    out.extend(
+        config
+            .get("token")
+            .and_then(Value::as_str)
+            .filter(|t| !t.is_empty())
+            .map(str::to_string),
+    );
+    out
+}
+
 impl InstanceConfig {
     /// `url` present is remote mode; absent is managed mode, with its own keys.
     fn parse_mode(config: &Value) -> Result<Mode, String> {
@@ -392,14 +518,7 @@ impl InstanceConfig {
                 return Err("\"url\" must not be empty; omit it for managed mode".to_string());
             }
             Some(u) => {
-                if let Some(key) = MANAGED_KEYS
-                    .iter()
-                    .find(|k| config.get(**k).is_some_and(|v| !v.is_null()))
-                {
-                    return Err(format!(
-                        "\"{key}\" is a managed-mode key and cannot be set beside \"url\": a remote endpoint owns its own browsers"
-                    ));
-                }
+                refuse_managed_keys(config)?;
                 Mode::Remote {
                     url: parse_url_with_host(&u, "url")?,
                 }
@@ -447,11 +566,14 @@ impl InstanceConfig {
                 known_keys().collect::<Vec<_>>().join(", ")
             ));
         }
-        let browser_raw = required_string(config, "browser")?;
-        let browser = Browser::parse(&browser_raw).ok_or_else(|| {
-            format!("\"browser\" must be chrome, firefox or edge, got {browser_raw:?}")
-        })?;
-        let mode = Self::parse_mode(config)?;
+        let browser = parse_browser(config)?;
+        let mode = if browser == Browser::Obscura {
+            parse_cdp(config)?
+        } else if config.get("token").is_some_and(|v| !v.is_null()) {
+            return Err("\"token\" is for protocol cdp only".to_string());
+        } else {
+            Self::parse_mode(config)?
+        };
         let base_url = optional_url(config, "base_url")?;
         let headless = optional_bool(config, "headless", true)?;
         let window = match optional_string(config, "window")? {
@@ -527,6 +649,9 @@ impl InstanceConfig {
         json!({"capabilities": {"alwaysMatch": always}})
     }
 }
+
+#[cfg(test)]
+mod cdp_tests;
 
 #[cfg(test)]
 mod tests {
