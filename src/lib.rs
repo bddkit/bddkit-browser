@@ -5,6 +5,7 @@
 mod backend;
 mod bidi;
 mod buffers;
+mod cdp;
 mod config;
 mod find;
 mod instance;

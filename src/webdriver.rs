@@ -28,7 +28,7 @@ pub struct Exchange {
     pub response_body: String,
 }
 
-fn truncate(s: &str) -> String {
+pub fn truncate(s: &str) -> String {
     if s.len() <= MAX_BODY {
         return s.to_string();
     }
