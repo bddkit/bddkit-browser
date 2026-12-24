@@ -2,20 +2,20 @@
 //! browser step, reset between its scenarios, closed when the file ends.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 #[cfg(unix)]
-use std::sync::{Mutex, PoisonError};
+use std::sync::PoisonError;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use url::Url;
 
-use crate::bidi::Bidi;
+use crate::backend::Backend;
+use crate::buffers::Buffers;
 use crate::config::{InstanceConfig, Mode};
 #[cfg(unix)]
 use crate::managed::{self, ManagedDriver};
 use crate::video::{self, Outcome, Recording};
-use crate::webdriver::{Driver, Session, SessionInfo};
 
 /// What `open` holds onto for the driver process it started, managed mode
 /// only — `ManagedDriver` on Unix, nothing at all elsewhere, so the match in
@@ -28,9 +28,9 @@ type DriverHandle = ();
 
 pub struct Instance {
     pub config: InstanceConfig,
-    pub session: Session,
-    pub info: SessionInfo,
-    pub bidi: Option<Bidi>,
+    pub backend: Backend,
+    /// The console and network of this scenario. Cleared by `reset`.
+    pub buffers: Arc<Mutex<Buffers>>,
     /// How many screenshots and DOM dumps this scenario has written, so a
     /// file name says which one it is. Cleared by `reset`.
     pub screenshots: AtomicU32,
@@ -53,8 +53,8 @@ const CLEAR_STORAGE: &str =
     "try { window.localStorage.clear(); window.sessionStorage.clear(); } catch (e) {}";
 
 impl Instance {
-    /// `debug` seeds the driver's initial trace state only; every dispatch
-    /// afterward follows the request through `Driver::set_debug`.
+    /// `debug` seeds the backend's initial trace state only; every dispatch
+    /// afterward follows the request through `Backend::set_debug`.
     pub fn open(config: InstanceConfig, debug: bool) -> Result<Self, String> {
         let (url, binary, driver): (Url, Option<PathBuf>, Option<DriverHandle>) = match &config.mode
         {
@@ -76,82 +76,59 @@ impl Instance {
         };
         #[cfg(not(unix))]
         let _ = driver;
-        let driver_client = Arc::new(Driver::new(url.clone(), debug));
         let binary = binary.map(|p| p.display().to_string());
-        let (session, info) = driver_client
-            .new_session(&config.session_capabilities(binary.as_deref()))
-            .map_err(|e| {
-                format!(
-                    "cannot open a {} session at {url}: {e}",
-                    config.browser.browser_name()
-                )
-            })?;
+        let capabilities = config.session_capabilities(binary.as_deref());
+        let mut backend = Backend::open_webdriver(&url, &capabilities, debug).map_err(|e| {
+            format!(
+                "cannot open a {} session at {url}: {e}",
+                config.browser.browser_name()
+            )
+        })?;
         let recording = config.record.clone().map(|config| Recording {
             config,
-            session_id: session.id.clone(),
+            session_id: backend.session_id().to_string(),
             started_at_unix_ms: video::now_ms(),
         });
-        let mut instance = Self {
+        let (w, h) = config.window;
+        if let Err(e) = backend.set_window_size(w, h) {
+            let _ = backend.close();
+            return Err(format!("cannot size the window to {w}x{h}: {e}"));
+        }
+        let buffers = Arc::default();
+        if let Err(e) = backend.connect_events(&buffers, debug) {
+            let _ = backend.close();
+            return Err(e);
+        }
+        if debug {
+            eprintln!("[browser] {}", backend.describe());
+        }
+        Ok(Self {
             config,
-            session,
-            info,
-            bidi: None,
+            backend,
+            buffers,
             screenshots: AtomicU32::new(0),
             doms: AtomicU32::new(0),
             #[cfg(unix)]
             driver: Mutex::new(driver),
             recording,
             closed: AtomicBool::new(false),
-        };
-        let (w, h) = instance.config.window;
-        if let Err(e) = instance.session.set_window_rect(w, h) {
-            let _ = instance.session.delete();
-            return Err(format!("cannot size the window to {w}x{h}: {e}"));
-        }
-        let bidi = match &instance.info.websocket_url {
-            // `tungstenite` carries no TLS in this build, so a `wss://`
-            // endpoint can never be connected — that is a known limit, not
-            // a broken session: skip BiDi rather than fail `open`.
-            Some(ws) if ws.starts_with("wss://") => {
-                if debug {
-                    eprintln!(
-                        "[browser] BiDi at wss:// is not supported in this version; console and network steps are unavailable"
-                    );
-                }
-                None
-            }
-            Some(ws) => Some(Bidi::connect(ws, debug).map_err(|e| {
-                let _ = instance.session.delete();
-                format!("the session advertised BiDi at {ws} but it cannot be used: {e}")
-            })?),
-            None => None,
-        };
-        instance.bidi = bidi;
-        if debug {
-            eprintln!(
-                "[browser] session {} on {} {}",
-                instance.session.id, instance.info.browser_name, instance.info.browser_version
-            );
-        }
-        Ok(instance)
+        })
     }
 
     /// `HttpState::reset` for a browser. Order matters — see `CLEAR_STORAGE`.
     pub fn reset(&self) -> Result<(), String> {
-        self.session
+        self.backend
             .execute(CLEAR_STORAGE, &[])
             .map_err(|e| format!("clearing web storage: {e}"))?;
-        self.session
-            .delete_all_cookies()
+        self.backend
+            .delete_cookies()
             .map_err(|e| format!("deleting cookies: {e}"))?;
-        self.session
+        self.backend
             .navigate("about:blank")
             .map_err(|e| format!("leaving the page: {e}"))?;
         self.screenshots.store(0, Ordering::Relaxed);
         self.doms.store(0, Ordering::Relaxed);
-        if let Some(bidi) = &self.bidi
-            && let Ok(mut b) = bidi.buffers().lock()
-        {
+        if let Ok(mut b) = self.buffers.lock() {
             b.clear();
         }
         Ok(())
@@ -161,12 +138,9 @@ impl Instance {
         if self.closed.swap(true, Ordering::SeqCst) {
             return Ok(());
         }
-        if let Some(bidi) = &self.bidi {
-            bidi.close();
-        }
         let result = self
-            .session
-            .delete()
+            .backend
+            .close()
             .map_err(|e| format!("closing the session: {e}"));
         #[cfg(unix)]
         {
@@ -202,11 +176,7 @@ impl Instance {
         let mut config = config.clone();
         config.record = None;
         let instance = Self::open(config, false)?;
-        let result = if instance.info.browser_name.is_empty() {
-            Err("the session opened but reported no browserName".to_string())
-        } else {
-            Ok(())
-        };
+        let result = instance.backend.check_identity();
         instance.close()?;
         result
     }

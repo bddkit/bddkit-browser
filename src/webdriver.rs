@@ -1,5 +1,5 @@
 //! WebDriver classic over blocking HTTP. Knows endpoints and the wire shape,
-//! nothing about Mink or steps; `bddkit-appium` takes this module as is.
+//! nothing about Mink or steps.
 
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,6 +9,8 @@ use std::time::Duration;
 use base64::Engine;
 use serde_json::{Value, json};
 use url::Url;
+
+use crate::backend::{Element, Strategy};
 
 /// The W3C element identifier key.
 pub const ELEMENT_KEY: &str = "element-6066-11e4-a52e-4f735466cecf";
@@ -84,12 +86,6 @@ impl fmt::Display for Error {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Strategy {
-    Css,
-    XPath,
-}
-
 impl Strategy {
     fn wire(self) -> &'static str {
         match self {
@@ -118,11 +114,6 @@ pub struct Session {
     pub id: String,
 }
 
-pub struct Element<'a> {
-    session: &'a Session,
-    pub id: String,
-}
-
 impl Driver {
     pub fn new(mut base: Url, debug: bool) -> Self {
         // `Url::join` treats the last segment as a file unless the path ends
@@ -144,7 +135,7 @@ impl Driver {
         }
     }
 
-    /// `debug` follows the request, not the init: `steps::route` calls this
+    /// `debug` follows the request, not the init: `Backend::set_debug` calls this
     /// on every dispatch before running the step.
     pub fn set_debug(&self, on: bool) {
         self.debug.store(on, Ordering::Relaxed);
@@ -280,6 +271,11 @@ fn element_id(value: &Value) -> Result<String, Error> {
         .ok_or_else(|| Error::Transport(format!("an element reply without {ELEMENT_KEY}: {value}")))
 }
 
+/// An element endpoint, relative to the session.
+fn element_path(element: &Element, what: &str) -> String {
+    format!("element/{}/{what}", element.id)
+}
+
 impl Session {
     fn path(&self, tail: &str) -> String {
         format!("session/{}/{tail}", self.id)
@@ -299,10 +295,9 @@ impl Session {
         tail: &str,
         using: Strategy,
         value: &str,
-    ) -> Result<Option<Element<'_>>, Error> {
+    ) -> Result<Option<Element>, Error> {
         match self.post(tail, &json!({"using": using.wire(), "value": value})) {
             Ok(v) => Ok(Some(Element {
-                session: self,
                 id: element_id(&v)?,
             })),
             Err(e) if e.is_no_such_element() => Ok(None),
@@ -331,7 +326,7 @@ impl Session {
             .map(drop)
     }
 
-    pub fn find(&self, using: Strategy, value: &str) -> Result<Option<Element<'_>>, Error> {
+    pub fn find(&self, using: Strategy, value: &str) -> Result<Option<Element>, Error> {
         self.find_under("element", using, value)
     }
 
@@ -363,74 +358,68 @@ impl Session {
             .call("DELETE", &format!("session/{}", self.id), None)
             .map(drop)
     }
-}
 
-impl Element<'_> {
-    fn tail(&self, what: &str) -> String {
-        format!("element/{}/{what}", self.id)
-    }
-
-    pub fn click(&self) -> Result<(), Error> {
-        self.session.post(&self.tail("click"), &json!({})).map(drop)
-    }
-
-    pub fn clear(&self) -> Result<(), Error> {
-        self.session.post(&self.tail("clear"), &json!({})).map(drop)
-    }
-
-    pub fn send_keys(&self, text: &str) -> Result<(), Error> {
-        self.session
-            .post(&self.tail("value"), &json!({"text": text}))
+    pub fn click(&self, element: &Element) -> Result<(), Error> {
+        self.post(&element_path(element, "click"), &json!({}))
             .map(drop)
     }
 
-    pub fn text(&self) -> Result<String, Error> {
+    pub fn clear(&self, element: &Element) -> Result<(), Error> {
+        self.post(&element_path(element, "clear"), &json!({}))
+            .map(drop)
+    }
+
+    pub fn send_keys(&self, element: &Element, text: &str) -> Result<(), Error> {
+        self.post(&element_path(element, "value"), &json!({"text": text}))
+            .map(drop)
+    }
+
+    pub fn text(&self, element: &Element) -> Result<String, Error> {
         Ok(self
-            .session
-            .get(&self.tail("text"))?
+            .get(&element_path(element, "text"))?
             .as_str()
             .unwrap_or("")
             .to_string())
     }
 
-    pub fn attribute(&self, name: &str) -> Result<Option<String>, Error> {
+    pub fn attribute(&self, element: &Element, name: &str) -> Result<Option<String>, Error> {
         Ok(self
-            .session
-            .get(&self.tail(&format!("attribute/{name}")))?
+            .get(&element_path(element, &format!("attribute/{name}")))?
             .as_str()
             .map(str::to_string))
     }
 
-    pub fn property(&self, name: &str) -> Result<Value, Error> {
-        self.session.get(&self.tail(&format!("property/{name}")))
+    pub fn property(&self, element: &Element, name: &str) -> Result<Value, Error> {
+        self.get(&element_path(element, &format!("property/{name}")))
     }
 
-    pub fn outer_html(&self) -> Result<String, Error> {
-        let reference = json!({ELEMENT_KEY: self.id});
-        let html = self
-            .session
-            .execute("return arguments[0].outerHTML;", &[reference])?;
+    pub fn outer_html(&self, element: &Element) -> Result<String, Error> {
+        let reference = json!({ELEMENT_KEY: element.id});
+        let html = self.execute("return arguments[0].outerHTML;", &[reference])?;
         Ok(html.as_str().unwrap_or("").to_string())
     }
 
-    pub fn displayed(&self) -> Result<bool, Error> {
+    pub fn displayed(&self, element: &Element) -> Result<bool, Error> {
         Ok(self
-            .session
-            .get(&self.tail("displayed"))?
+            .get(&element_path(element, "displayed"))?
             .as_bool()
             .unwrap_or(false))
     }
 
-    pub fn selected(&self) -> Result<bool, Error> {
+    pub fn selected(&self, element: &Element) -> Result<bool, Error> {
         Ok(self
-            .session
-            .get(&self.tail("selected"))?
+            .get(&element_path(element, "selected"))?
             .as_bool()
             .unwrap_or(false))
     }
 
-    pub fn find(&self, using: Strategy, value: &str) -> Result<Option<Element<'_>>, Error> {
-        self.session.find_under(&self.tail("element"), using, value)
+    pub fn find_in(
+        &self,
+        element: &Element,
+        using: Strategy,
+        value: &str,
+    ) -> Result<Option<Element>, Error> {
+        self.find_under(&element_path(element, "element"), using, value)
     }
 }
 

@@ -1,5 +1,5 @@
 //! WebDriver BiDi: the event side of the session. One WebSocket, one reader
-//! thread, two buffers a scenario reads and the reset empties.
+//! thread, which folds the events into the instance's `Buffers`.
 
 use std::io::ErrorKind;
 use std::net::TcpStream;
@@ -8,44 +8,17 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
 use serde_json::{Value, json};
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
-use url::Url;
+
+use crate::buffers::{Buffers, ConsoleEntry, NetworkEntry};
 
 const EVENTS: [&str; 3] = [
     "log.entryAdded",
     "network.beforeRequestSent",
     "network.responseCompleted",
 ];
-
-#[derive(Debug, Clone, Serialize)]
-pub struct ConsoleEntry {
-    pub level: String,
-    pub text: String,
-    /// `console` for `console.*` calls, `javascript` for uncaught exceptions.
-    pub source: String,
-    pub timestamp: u64,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct NetworkEntry {
-    pub request_id: String,
-    pub method: String,
-    pub url: String,
-    pub request_headers: Vec<(String, String)>,
-    pub started_at: u64,
-    pub status: Option<u16>,
-    pub response_headers: Vec<(String, String)>,
-    pub completed_at: Option<u64>,
-}
-
-#[derive(Debug, Default)]
-pub struct Buffers {
-    pub console: Vec<ConsoleEntry>,
-    pub network: Vec<NetworkEntry>,
-}
 
 fn headers(v: &Value) -> Vec<(String, String)> {
     v.as_array()
@@ -63,11 +36,6 @@ fn headers(v: &Value) -> Vec<(String, String)> {
 }
 
 impl Buffers {
-    pub fn clear(&mut self) {
-        self.console.clear();
-        self.network.clear();
-    }
-
     /// Folds one BiDi message in. Anything that is not one of the three
     /// subscribed events is ignored — command replies included.
     pub fn apply(&mut self, message: &Value) {
@@ -108,26 +76,9 @@ impl Buffers {
             _ => {}
         }
     }
-
-    pub fn errors(&self) -> impl Iterator<Item = &ConsoleEntry> {
-        self.console.iter().filter(|e| e.level == "error")
-    }
-
-    /// The most recent request whose URL path starts with `prefix`, any method.
-    pub fn last_to(&self, prefix: &str) -> Option<&NetworkEntry> {
-        self.network
-            .iter()
-            .rev()
-            .find(|e| path_starts_with(&e.url, prefix))
-    }
-}
-
-pub fn path_starts_with(url: &str, prefix: &str) -> bool {
-    Url::parse(url).is_ok_and(|u| u.path().starts_with(prefix))
 }
 
 pub struct Bidi {
-    buffers: Arc<Mutex<Buffers>>,
     stop: Arc<AtomicBool>,
     reader: Mutex<Option<JoinHandle<()>>>,
 }
@@ -135,7 +86,11 @@ pub struct Bidi {
 type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
 
 impl Bidi {
-    pub fn connect(ws_url: &str, debug: bool) -> Result<Self, String> {
+    pub fn connect(
+        ws_url: &str,
+        buffers: Arc<Mutex<Buffers>>,
+        debug: bool,
+    ) -> Result<Self, String> {
         let (mut socket, _) =
             tungstenite::connect(ws_url).map_err(|e| format!("BiDi socket {ws_url}: {e}"))?;
         // Set before the subscribe reply is awaited, not after: otherwise a
@@ -186,22 +141,15 @@ impl Bidi {
                 break;
             }
         }
-        let buffers = Arc::new(Mutex::new(Buffers::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let reader = std::thread::spawn({
-            let buffers = Arc::clone(&buffers);
             let stop = Arc::clone(&stop);
             move || read_loop(socket, &buffers, &stop, debug)
         });
         Ok(Self {
-            buffers,
             stop,
             reader: Mutex::new(Some(reader)),
         })
-    }
-
-    pub fn buffers(&self) -> Arc<Mutex<Buffers>> {
-        Arc::clone(&self.buffers)
     }
 
     /// Stops the reader and closes the socket. Idempotent.
@@ -272,7 +220,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5300));
         });
         let started = Instant::now();
-        let result = Bidi::connect(&format!("ws://{addr}"), false);
+        let result = Bidi::connect(&format!("ws://{addr}"), Arc::default(), false);
         let Err(err) = result else {
             panic!("no ack ever arrives")
         };

@@ -1,10 +1,10 @@
 //! Mink-style element lookup: what `I follow "Sign in"` means in XPath.
 //! Every lookup is a list of strategies tried in order; the first non-empty
-//! answer wins. No JavaScript — everything goes through WebDriver `find`.
+//! answer wins. No JavaScript — everything goes through the backend's `find`.
 
 use std::time::{Duration, Instant};
 
-use crate::webdriver::{Element, Error, Session, Strategy};
+use crate::backend::{Backend, Element, Error, Strategy};
 
 /// An XPath string literal for `s`, whatever quotes it contains.
 pub fn xpath_literal(s: &str) -> String {
@@ -142,15 +142,13 @@ pub fn option_xpath(text: &str) -> String {
 }
 
 /// One look: the first strategy with an answer.
-pub fn find_once<'a>(session: &'a Session, lookup: &Lookup) -> Result<Option<Element<'a>>, Error> {
+pub fn find_once(backend: &Backend, lookup: &Lookup) -> Result<Option<Element>, Error> {
     for (strategy, value) in &lookup.strategies {
-        match session.find(*strategy, value) {
+        match backend.find(*strategy, value) {
             Ok(Some(element)) => return Ok(Some(element)),
             Ok(None) => {}
-            Err(e)
-                if lookup.css_fallback_is_lenient
-                    && *strategy == Strategy::Css
-                    && e.is_invalid_selector() => {}
+            Err(Error::InvalidSelector(_))
+                if lookup.css_fallback_is_lenient && *strategy == Strategy::Css => {}
             Err(e) => return Err(e),
         }
     }
@@ -160,14 +158,14 @@ pub fn find_once<'a>(session: &'a Session, lookup: &Lookup) -> Result<Option<Ele
 /// An action's wait: poll every 100 ms up to `timeout`. This is the one
 /// `sleep` in the plugin — clicking a button that is about to render is the
 /// ordinary case, not the eventual one. Assertions never come here.
-pub fn wait_for<'a>(
-    session: &'a Session,
+pub fn wait_for(
+    backend: &Backend,
     lookup: &Lookup,
     timeout: Duration,
-) -> Result<Option<Element<'a>>, Error> {
+) -> Result<Option<Element>, Error> {
     let deadline = Instant::now() + timeout;
     loop {
-        if let Some(element) = find_once(session, lookup)? {
+        if let Some(element) = find_once(backend, lookup)? {
             return Ok(Some(element));
         }
         if Instant::now() >= deadline {
