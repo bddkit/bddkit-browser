@@ -62,25 +62,27 @@ resources:
 default_browser: chrome
 ```
 
-| Key | Required | Default |
-|---|---|---|
-| `browser` | yes | — (`chrome`, `firefox` or `edge`) |
-| `url` | no | none — set for remote mode, the WebDriver endpoint to connect to; omit for managed mode |
-| `version` | no | `stable` — managed mode only; exclusive with `browser_path` |
-| `browser_path` | no | none — managed mode only; exclusive with `version` |
-| `offline` | no | `false` — managed mode only |
-| `cache_dir` | no | `~/.cache/bddkit/plugins/browser` — managed mode only |
-| `proxy` | no | none — managed mode only |
-| `mirror_url` | no | none — managed mode only |
-| `base_url` | no | none — required for a relative `I am on` / `I should be on` |
-| `headless` | no | `true` |
-| `window` | no | `1280x800` |
-| `find_timeout_secs` | no | `5` |
-| `on_failure` | no | `screenshot,console,network` |
-| `capabilities` | no | `{}` |
-| `note` | no | `{text: auto, background: auto, x: 16, y: 16}`; see On-page notes |
-| `record` | no | `false`; remote mode only, see Session video |
-| `video` | no | none; required with `record: true`, see Session video |
+| Key | Type | Required | Default |
+|---|---|---|---|
+| `browser` | string | yes | — (`chrome`, `firefox` or `edge`) |
+| `url` | string | no | none — set for remote mode, the WebDriver endpoint to connect to; omit for managed mode |
+| `version` | string | no | `stable` — managed mode only; exclusive with `browser_path` |
+| `browser_path` | string | no | none — managed mode only; exclusive with `version` |
+| `offline` | boolean | no | `false` — managed mode only |
+| `cache_dir` | string | no | `~/.cache/bddkit/plugins/browser` — managed mode only |
+| `proxy` | string | no | none — managed mode only |
+| `mirror_url` | string | no | none — managed mode only |
+| `base_url` | string | no | none — required for a relative `I am on` / `I should be on` |
+| `headless` | boolean | no | `true` |
+| `window` | string | no | `1280x800` |
+| `find_timeout_secs` | number | no | `5` |
+| `on_failure` | string | no | `screenshot,console,network` |
+| `capabilities` | mapping | no | `{}` |
+| `note` | mapping | no | `{text: auto, background: auto, x: 16, y: 16}`; see On-page notes |
+| `record` | boolean | no | `false`; remote mode only, see Session video |
+| `video` | mapping | no | none; required with `record: true`, see Session video |
+
+The plugin marks two values as secret: `video.s3.secret_key` and every value under `video.headers`. `bddkit` also masks what its own privacy rules find in any config, such as the password of a URL with credentials (see [Privacy](https://github.com/bddkit/bddkit/blob/main/docs/privacy.md) in the host documentation). No other key is masked by the plugin.
 
 **One instance is one browser.** If your suite drives more than one, declare several instances and switch between them with `I use "<name>" browser`, the same way `I use "<name>" api` switches API resources.
 
@@ -102,7 +104,7 @@ opens one session per declared instance, reads back the browser's name and versi
 
 ## Steps
 
-Selectors are CSS by default; prefix with `xpath=` for an XPath expression, or `text=` for any element whose own text contains the string (scoped to `<body>`, so `<title>` can never match). A link is found by its visible text, title, id or image `alt`, then by CSS; a button by its text, `value`, id, name or title, then by CSS; a field by its label, name, id or placeholder, then by CSS.
+Selectors are CSS by default; prefix with `xpath=` for an XPath expression, or `text=` for any element whose own text contains the string (scoped to `<body>`, so `<title>` can never match). A link is found by its visible text, title, id or image `alt`, then by CSS; a button by its text, `value`, id, name or title, then by CSS; a field by its id, name or placeholder, then by its label, then by CSS.
 
 | # | Kind | Step | Meaning |
 |---|---|---|---|
@@ -154,7 +156,18 @@ An action that looks up an element (2–13) waits up to `find_timeout_secs` for 
 
 ## Evidence
 
-A failed step dumps the current page's URL and title, always; a screenshot (`screenshot-<n>.png`, path printed), the console log and the network log, unless `on_failure` says otherwise. `on_failure` is a comma-separated subset of `screenshot`, `console`, `network`, `dom`, or `none` to write nothing beyond the URL and title. `dom` is off by default: it writes the page source as `dom-<n>.html` and prints its path, and that file is raw (see Known limits).
+A failed step dumps the current page's URL and title and the last WebDriver request and reply, always; a screenshot (`screenshot-<n>.png`, path printed), the console log and the network log, unless `on_failure` says otherwise. Files go to the artifacts directory: `--artifacts-dir` (or `BDDKIT_ARTIFACTS_DIR`) if set, otherwise `bddkit-<run id>` under the system temp directory, with one numbered subdirectory per step. The WebDriver exchange is not filtered by the plugin, so a value the failed step typed can appear in it; `bddkit` masks only the values it already knows as secret. `on_failure` is a comma-separated subset of `screenshot`, `console`, `network`, `dom`, or `none` to add nothing beyond the URL, title and WebDriver exchange. `dom` is off by default: it writes the page source as `dom-<n>.html` and prints its path, and that file is raw (see Known limits).
+
+## Failure classes
+
+`bddkit` puts a failure class on every failed step, in the JUnit `type` and in the event stream. The plugin names no class itself, so the failures it reports get the host's default for a plugin:
+
+| What failed | Class |
+|---|---|
+| An assertion that looked and did not find what it expected (steps 15–25, 30 and 31). An eventual assertion that runs out keeps the class of its last attempt | `assertion` |
+| Any other failure the plugin reports: an element an action waited for did not appear, `the browser console should have no errors` found errors, the session could not be opened, a WebDriver error, a console or network step without BiDi | `plugin` |
+
+The host classes what it catches itself, such as an undefined `<<variable>>` (`input`); see [failure classes](https://github.com/bddkit/bddkit/blob/main/docs/failures.md). A rejected `resources.browser` config is not a step failure: the run exits with `2` before the first step.
 
 ## Console and network
 
