@@ -6,15 +6,16 @@ mod events;
 #[cfg(test)]
 mod tests;
 
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tungstenite::http::HeaderValue;
 use url::Url;
 
 use crate::buffers::Buffers;
-use connection::{CONNECT_TIMEOUT, Connection};
+use connection::{CONNECT_TIMEOUT, Connection, Load};
 
 /// How long one command may take, as long as a `WebDriver` command may.
 const CALL_TIMEOUT: Duration = Duration::from_mins(2);
@@ -24,6 +25,9 @@ pub struct Cdp {
     context: String,
     /// The session of the page, which every command about it carries.
     session: String,
+    /// How long a navigation may take, its `load` included. Obscura gives up
+    /// on a resource that hangs after 30s and only then fires `load`.
+    load_timeout: Duration,
 }
 
 /// The `ws://` endpoint behind `url`: itself, or what `/json/version` names.
@@ -143,6 +147,7 @@ impl Cdp {
                 connection,
                 context,
                 session,
+                load_timeout: CALL_TIMEOUT,
             }),
             Err(e) => {
                 let _ = dispose(&connection, &context);
@@ -168,14 +173,14 @@ impl Cdp {
         self.connection.call(method, params, Some(&self.session))
     }
 
-    /// Runs `script`, a function body, for its effect.
-    pub fn run(&self, script: &str) -> Result<(), String> {
-        let reply = self.call(
+    /// The value of a JavaScript expression; `null` when it has none.
+    fn evaluate(&self, expression: &str) -> Result<Value, String> {
+        let mut reply = self.call(
             "Runtime.evaluate",
-            &json!({"expression": format!("(function(){{ {script} }})()"), "returnByValue": true}),
+            &json!({"expression": expression, "returnByValue": true}),
         )?;
         let Some(details) = reply.get("exceptionDetails") else {
-            return Ok(());
+            return Ok(reply["result"]["value"].take());
         };
         // Only a thrown `Error` has a description.
         let exception = &details["exception"];
@@ -187,20 +192,130 @@ impl Cdp {
         Err(format!("Runtime.evaluate: {thrown}"))
     }
 
+    /// Runs `script`, a function body, for its effect.
+    pub fn run(&self, script: &str) -> Result<(), String> {
+        self.evaluate(&format!("(function(){{ {script} }})()"))
+            .map(drop)
+    }
+
+    fn evaluate_text(&self, expression: &str) -> Result<String, String> {
+        match self.evaluate(expression)? {
+            Value::String(text) => Ok(text),
+            other => Err(format!("Runtime.evaluate: {expression} is {other}")),
+        }
+    }
+
+    pub fn current_url(&self) -> Result<String, String> {
+        self.evaluate_text("location.href")
+    }
+
+    pub fn title(&self) -> Result<String, String> {
+        self.evaluate_text("document.title")
+    }
+
+    /// The text of the body as rendered; `None` when there is no body.
+    pub fn page_text(&self) -> Result<Option<String>, String> {
+        let text = self.evaluate("document.body ? document.body.innerText : null")?;
+        match text {
+            Value::Null => Ok(None),
+            Value::String(text) => Ok(Some(text)),
+            other => Err(format!("Runtime.evaluate: innerText is {other}")),
+        }
+    }
+
+    /// The serialized document, doctype included.
+    pub fn source(&self) -> Result<String, String> {
+        let document = self.call("DOM.getDocument", &json!({"depth": 0}))?;
+        // Obscura numbers this node 0.
+        let node = &document["root"]["nodeId"];
+        let reply = self.call("DOM.getOuterHTML", &json!({"nodeId": node}))?;
+        string(&reply, "outerHTML").map_err(|e| format!("DOM.getOuterHTML: {e}"))
+    }
+
+    /// The top frame as `Page.getFrameTree` has it: id, `loaderId`, URL.
+    fn top_frame(&self) -> Result<Value, String> {
+        let mut tree = self.call("Page.getFrameTree", &json!({}))?;
+        Ok(tree["frameTree"]["frame"].take())
+    }
+
+    /// Waits, until `load_timeout` after `started`, for the `load` of the
+    /// document `frame` is on. `returned` is the `loaderId` the command named;
+    /// another one counts when it is not `before` and the frame is on it now,
+    /// which is where a page that redirected itself ends up: only that
+    /// document fires `load`. `Page.loadEventFired` is not enough: it does not
+    /// say which document it is about, and a late one of an old page would do.
+    fn wait_load(
+        &self,
+        loads: &Receiver<Load>,
+        started: Instant,
+        frame: &str,
+        returned: Option<&str>,
+        before: Option<&str>,
+    ) -> Result<(), String> {
+        loop {
+            let left = self.load_timeout.saturating_sub(started.elapsed());
+            match loads.recv_timeout(left) {
+                Ok(load) if load.frame != frame || before == Some(&load.loader) => {}
+                Ok(load) => {
+                    if returned == Some(&load.loader)
+                        || self.top_frame()?["loaderId"] == load.loader.as_str()
+                    {
+                        return Ok(());
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    return Err(format!("no load event within {:?}", self.load_timeout));
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(self.connection.closed_reason());
+                }
+            }
+        }
+    }
+
+    /// `Page.reload`, then the `load` of the top frame's next document.
+    pub fn reload(&self) -> Result<(), String> {
+        let frame = self.top_frame()?;
+        let url = string(&frame, "url").map_err(|e| format!("Page.getFrameTree: {e}"))?;
+        let failed = |e: String| format!("cannot reload {url}: {e}");
+        let id = string(&frame, "id").map_err(failed)?;
+        let before = string(&frame, "loaderId").map_err(failed)?;
+        let loads = self.connection.watch_loads();
+        let started = Instant::now();
+        self.call("Page.reload", &json!({})).map_err(failed)?;
+        self.wait_load(&loads, started, &id, None, Some(&before))
+            .map_err(failed)
+    }
+
     /// Every cookie of this context, whatever its domain.
     pub fn clear_cookies(&self) -> Result<(), String> {
         self.call("Network.clearBrowserCookies", &json!({}))
             .map(drop)
     }
 
-    /// Returns when the browser answers, which is not a promise that the page
-    /// has loaded.
-    pub fn navigate(&self, url: &str) -> Result<(), String> {
+    /// `Page.navigate`, its refusal in either form an error. Returns when the
+    /// browser answers, which is not a promise that the page has loaded.
+    pub fn send_to(&self, url: &str) -> Result<Value, String> {
         let reply = self.call("Page.navigate", &json!({"url": url}))?;
         match reply["errorText"].as_str() {
             Some(error) if !error.is_empty() => Err(format!("Page.navigate: {error}")),
-            _ => Ok(()),
+            _ => Ok(reply),
         }
+    }
+
+    /// Returns once the new page has loaded, as a `WebDriver` navigation does.
+    pub fn navigate(&self, url: &str) -> Result<(), String> {
+        let failed = |e: String| format!("cannot open {url}: {e}");
+        let loads = self.connection.watch_loads();
+        let started = Instant::now();
+        let reply = self.send_to(url).map_err(failed)?;
+        // A navigation within one document has no `loaderId` and loads nothing.
+        let Some(loader) = reply["loaderId"].as_str() else {
+            return Ok(());
+        };
+        let frame = string(&reply, "frameId").map_err(failed)?;
+        self.wait_load(&loads, started, &frame, Some(loader), None)
+            .map_err(failed)
     }
 
     /// Who answers: `Chrome/<version>` for Obscura too.

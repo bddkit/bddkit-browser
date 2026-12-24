@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::net::{Shutdown, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use tungstenite::client::IntoClientRequest;
 use tungstenite::http::HeaderValue;
 use tungstenite::http::header::AUTHORIZATION;
-use tungstenite::protocol::Role;
+use tungstenite::protocol::{Role, WebSocketConfig};
 use tungstenite::{HandshakeError, Message, WebSocket};
 use url::Url;
 
@@ -23,6 +23,16 @@ use crate::webdriver::truncate;
 
 /// For the TCP connect, the handshake and each write.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The largest message read. A DOM dump is one message in one frame, and the
+/// default limit of a frame, 16 MiB, closes the socket on a large page.
+const MAX_MESSAGE: usize = 256 << 20;
+
+/// A `load` lifecycle event: which frame, and which of its documents.
+pub struct Load {
+    pub frame: String,
+    pub loader: String,
+}
 
 /// What the calls and the reader thread share.
 struct Shared {
@@ -34,6 +44,8 @@ struct Shared {
     /// this page's to record: Obscura also attaches one by itself and repeats
     /// the network events on it.
     session: OnceLock<String>,
+    /// Who waits for the page's `load` events; dropped with the socket.
+    loads: Mutex<Option<Sender<Load>>>,
     buffers: Arc<Mutex<Buffers>>,
     debug: AtomicBool,
 }
@@ -104,7 +116,11 @@ impl Connection {
         if let Some(value) = authorization {
             request.headers_mut().insert(AUTHORIZATION, value.clone());
         }
-        let (socket, _) = tungstenite::client(request, stream).map_err(|e| match e {
+        let limits = WebSocketConfig::default()
+            .max_message_size(Some(MAX_MESSAGE))
+            .max_frame_size(Some(MAX_MESSAGE));
+        let handshaken = tungstenite::client::client_with_config(request, stream, Some(limits));
+        let (socket, _) = handshaken.map_err(|e| match e {
             // A blocking socket interrupts only when its read timeout runs out.
             HandshakeError::Interrupted(_) => {
                 format!("no answer to the handshake within {handshake:?}")
@@ -117,6 +133,7 @@ impl Connection {
         let shared = Arc::new(Shared {
             pending: Mutex::new(Ok(HashMap::new())),
             session: OnceLock::new(),
+            loads: Mutex::new(None),
             buffers,
             debug: AtomicBool::new(debug),
         });
@@ -154,6 +171,23 @@ impl Connection {
     /// The session whose events fill the buffers.
     pub fn record_session(&self, session: &str) {
         let _ = self.shared.session.set(session.to_string());
+    }
+
+    /// The page's `load` events from now on. Ask before sending the command
+    /// that causes one: it can be read before the caller starts to wait.
+    pub fn watch_loads(&self) -> Receiver<Load> {
+        let (sender, loads) = mpsc::channel();
+        *lock(&self.shared.loads) = Some(sender);
+        loads
+    }
+
+    /// Why no call can be answered any more.
+    pub fn closed_reason(&self) -> String {
+        lock(&self.shared.pending)
+            .as_ref()
+            .err()
+            .cloned()
+            .unwrap_or_else(|| "the CDP socket is closed".to_string())
     }
 
     pub fn set_debug(&self, on: bool) {
@@ -211,11 +245,7 @@ impl Connection {
                 format!("no reply within {:?}", self.deadline)
             }
             // The sender is dropped only when the reader gives up.
-            RecvTimeoutError::Disconnected => lock(&self.shared.pending)
-                .as_ref()
-                .err()
-                .cloned()
-                .unwrap_or_else(|| "the CDP socket is closed".to_string()),
+            RecvTimeoutError::Disconnected => self.closed_reason(),
         })
     }
 
@@ -242,10 +272,14 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// Every waiting call and every later one gets `reason`. The first reason
 /// stays.
 fn fail_all(shared: &Shared, reason: String) {
-    let mut pending = lock(&shared.pending);
-    if pending.is_ok() {
-        *pending = Err(reason);
+    {
+        let mut pending = lock(&shared.pending);
+        if pending.is_ok() {
+            *pending = Err(reason);
+        }
     }
+    // After the reason is set: whoever waits for a `load` reads it next.
+    *lock(&shared.loads) = None;
 }
 
 fn read_loop(mut socket: WebSocket<TcpStream>, shared: &Shared) {
@@ -253,7 +287,7 @@ fn read_loop(mut socket: WebSocket<TcpStream>, shared: &Shared) {
         match socket.read() {
             Ok(Message::Text(text)) => {
                 if shared.debug.load(Ordering::Relaxed) {
-                    eprintln!("[browser] cdp < {text}");
+                    eprintln!("[browser] cdp < {}", truncate(&text));
                 }
                 if let Ok(message) = serde_json::from_str::<Value>(&text) {
                     route(shared, message);
@@ -269,6 +303,10 @@ fn read_loop(mut socket: WebSocket<TcpStream>, shared: &Shared) {
 
 fn route(shared: &Shared, message: Value) {
     let Some(id) = message["id"].as_u64() else {
+        // Any session's: a navigation the page made itself may report on the
+        // one Obscura attached. The connection has one page, and the waiter
+        // checks the frame.
+        forward_load(shared, &message);
         let ours = shared.session.get();
         if ours.is_some() && message["sessionId"].as_str() == ours.map(String::as_str) {
             lock(&shared.buffers).apply_cdp(&message);
@@ -281,5 +319,19 @@ fn route(shared: &Shared, message: Value) {
         .and_then(|p| p.remove(&id));
     if let Some(sender) = waiting {
         let _ = sender.send(message);
+    }
+}
+
+fn forward_load(shared: &Shared, event: &Value) {
+    let params = &event["params"];
+    if event["method"] != "Page.lifecycleEvent" || params["name"] != "load" {
+        return;
+    }
+    if let Some(waiting) = lock(&shared.loads).as_ref() {
+        let text = |key: &str| params[key].as_str().unwrap_or("").to_string();
+        let _ = waiting.send(Load {
+            frame: text("frameId"),
+            loader: text("loaderId"),
+        });
     }
 }

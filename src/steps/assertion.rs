@@ -3,7 +3,6 @@
 use url::Url;
 
 use super::{Fail, Request, collapse, fatal, look, not_yet, scalar_text, unknown_step};
-use crate::backend::Strategy;
 use crate::find;
 use crate::instance::Instance;
 
@@ -53,10 +52,10 @@ pub(super) fn run_assertion(instance: &Instance, index: u32, req: &Request) -> R
             }
         }
         17 | 18 => {
-            let body = s
-                .find(Strategy::Css, "body")?
+            let text = s
+                .page_text()?
                 .ok_or_else(|| fatal("the page has no body element"))?;
-            let text = collapse(&s.text(&body)?);
+            let text = collapse(&text);
             let wanted = collapse(&arg(0));
             let has = text.contains(&wanted);
             if has != (index == 17) {

@@ -1,7 +1,8 @@
-//! What the exports cannot show while no step runs over CDP: the buffers, the
-//! last exchange and a deadline short enough to wait out.
+//! What the exports cannot show: the buffers, the last exchange and deadlines
+//! short enough to wait out.
 
 use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -10,12 +11,15 @@ use tungstenite::Message;
 use url::Url;
 
 use super::connection::Connection;
+use crate::backend::Backend;
 use crate::buffers::Buffers;
 use crate::config::InstanceConfig;
 use crate::instance::Instance;
+use crate::steps;
 
 /// A server for one socket. `answer` gets each request and returns what to
-/// send back, in order; a number is a pause of that many milliseconds.
+/// send back, in order; a number is a pause of that many milliseconds and
+/// `null` closes the connection.
 fn server(answer: impl Fn(&Value) -> Vec<Value> + Send + 'static) -> Url {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let address = listener.local_addr().expect("address");
@@ -28,6 +32,9 @@ fn server(answer: impl Fn(&Value) -> Vec<Value> + Send + 'static) -> Url {
             };
             let request: Value = serde_json::from_str(&text).expect("JSON");
             for reply in answer(&request) {
+                if reply.is_null() {
+                    return;
+                }
                 match reply.as_u64() {
                     Some(pause) => std::thread::sleep(Duration::from_millis(pause)),
                     None => {
@@ -251,4 +258,156 @@ fn an_endpoint_that_never_answers_the_handshake_is_reported_as_a_timeout() {
     let error = outcome.map(drop).expect_err("silent");
     assert!(error.contains("no answer to the handshake"), "{error}");
     assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+fn load(frame: &str, loader: &str) -> Value {
+    json!({"method": "Page.lifecycleEvent", "sessionId": "page-1-session-1",
+        "params": {"frameId": frame, "loaderId": loader, "name": "load"}})
+}
+
+/// A page on `loader-1` whose navigation and reload are answered and then
+/// followed by `events`; from then on the top frame is on `current`.
+fn navigating(current: &'static str, events: Vec<Value>) -> Instance {
+    let moved = AtomicBool::new(false);
+    let mut instance = instance(move |request| {
+        let result = match request["method"].as_str() {
+            Some("Page.getFrameTree") => {
+                let loader = if moved.load(Ordering::SeqCst) {
+                    current
+                } else {
+                    "loader-1"
+                };
+                json!({"frameTree": {"frame": {
+                    "id": "page-1", "loaderId": loader, "url": "http://app.test/old"}}})
+            }
+            Some("Page.navigate") => json!({"frameId": "page-1", "loaderId": "loader-2"}),
+            Some("Page.reload") => json!({}),
+            _ => return None,
+        };
+        let mut out = vec![json!({"id": request["id"], "result": result})];
+        if request["method"] != "Page.getFrameTree" {
+            moved.store(true, Ordering::SeqCst);
+            out.extend(events.clone());
+        }
+        Some(out)
+    });
+    set_load_timeout(&mut instance, Duration::from_millis(300));
+    instance
+}
+
+fn set_load_timeout(instance: &mut Instance, timeout: Duration) {
+    let Backend::Cdp(cdp) = &mut instance.backend else {
+        unreachable!("an obscura config opens a CDP backend")
+    };
+    cdp.load_timeout = timeout;
+}
+
+fn step(instance: &Instance, index: u32, args: &[&str]) -> Value {
+    let request = json!({"args": args, "artifacts_dir": "", "debug": false});
+    let reply = steps::route(instance, index, &steps::Request::parse(&request));
+    serde_json::from_str(&reply).expect("a JSON reply")
+}
+
+/// The `load` of the document being replaced, of an iframe and of a
+/// `loaderId`-less `Page.loadEventFired` are all not the awaited one.
+fn stale_loads() -> Vec<Value> {
+    vec![
+        json!({"method": "Page.loadEventFired", "sessionId": "page-1-session-1", "params": {}}),
+        load("page-1", "loader-1"),
+        load("frame-2", "loader-9"),
+    ]
+}
+
+#[test]
+fn a_navigation_that_never_loads_fails_at_the_timeout_with_the_url() {
+    for events in [Vec::new(), stale_loads()] {
+        let instance = navigating("loader-2", events);
+        let started = Instant::now();
+        let r = step(&instance, 0, &["http://app.test/new"]);
+        assert_eq!(r["status"], "fatal", "{r}");
+        let error = r["error"].as_str().expect("error");
+        assert!(error.contains("http://app.test/new"), "{error}");
+        assert!(error.contains("no load event within 300ms"), "{error}");
+        assert!(started.elapsed() >= Duration::from_millis(300));
+    }
+}
+
+#[test]
+fn a_reload_waits_for_a_new_document_of_the_top_frame() {
+    for events in [Vec::new(), stale_loads()] {
+        let instance = navigating("loader-2", events);
+        let r = step(&instance, 1, &[]);
+        assert_eq!(r["status"], "fatal", "{r}");
+        let error = r["error"].as_str().expect("error");
+        assert!(error.contains("http://app.test/old"), "{error}");
+        assert!(error.contains("no load event within 300ms"), "{error}");
+    }
+}
+
+/// Neither the document before the step nor the one the page is on now.
+#[test]
+fn the_load_of_an_older_document_does_not_end_the_wait() {
+    for index in [0, 1] {
+        let instance = navigating("loader-2", vec![load("page-1", "loader-0")]);
+        let r = step(&instance, index, &["http://app.test/new"]);
+        assert_eq!(r["status"], "fatal", "step {index}: {r}");
+    }
+}
+
+#[test]
+fn the_awaited_load_ends_the_wait() {
+    for (index, args) in [(0, ["http://app.test/new"].as_slice()), (1, &[])] {
+        let mut events = stale_loads();
+        events.extend([json!(50), load("page-1", "loader-2")]);
+        let mut instance = navigating("loader-2", events);
+        set_load_timeout(&mut instance, Duration::from_secs(10));
+        let r = step(&instance, index, args);
+        assert_eq!(r["status"], "passed", "{r}");
+    }
+}
+
+/// A page that redirects itself while it loads: Obscura fires `load` for the
+/// new document only, at times on the session it attached by itself.
+#[test]
+fn the_load_of_a_redirect_the_page_made_ends_the_wait() {
+    for index in [0, 1] {
+        let mut redirected = load("page-1", "loader-3");
+        redirected["sessionId"] = json!("page-1-session");
+        let mut instance = navigating("loader-3", vec![redirected]);
+        set_load_timeout(&mut instance, Duration::from_secs(10));
+        let r = step(&instance, index, &["http://app.test/new"]);
+        assert_eq!(r["status"], "passed", "step {index}: {r}");
+    }
+}
+
+/// A navigation within one document has no `loaderId` and no `load`.
+#[test]
+fn a_navigation_within_the_document_does_not_wait() {
+    let instance = instance(|_| None);
+    let r = step(&instance, 0, &["http://app.test/#top"]);
+    assert_eq!(r["status"], "passed", "{r}");
+}
+
+#[test]
+fn a_socket_that_drops_during_the_wait_ends_it_at_once() {
+    let mut instance = navigating("loader-2", vec![json!(50), Value::Null]);
+    set_load_timeout(&mut instance, Duration::from_secs(10));
+    let r = step(&instance, 0, &["http://app.test/new"]);
+    let error = r["error"].as_str().expect("error");
+    assert!(error.contains("the CDP socket is closed"), "{error}");
+}
+
+/// Above the 16 MiB a `WebSocket` frame may have by default.
+#[test]
+fn a_large_document_does_not_close_the_socket() {
+    let instance = instance(|request| {
+        let result = match request["method"].as_str() {
+            Some("DOM.getDocument") => json!({"root": {"nodeId": 0}}),
+            Some("DOM.getOuterHTML") => json!({"outerHTML": "x".repeat(17 << 20)}),
+            _ => return None,
+        };
+        Some(vec![json!({"id": request["id"], "result": result})])
+    });
+    let html = instance.backend.source().expect("the document");
+    assert_eq!(html.len(), 17 << 20);
 }

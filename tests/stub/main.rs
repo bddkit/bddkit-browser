@@ -329,6 +329,7 @@ mod video;
 // ---- step indexes ----
 
 const AM_ON: u32 = 0;
+const RELOAD: u32 = 1;
 const SHOULD_BE_ON: u32 = 15;
 const TITLE_SHOULD_BE: u32 = 16;
 const FOLLOW: u32 = 2;

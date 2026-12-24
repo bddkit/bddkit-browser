@@ -12,6 +12,8 @@ use axum::response::{IntoResponse, Response};
 
 use super::*;
 
+mod pages;
+
 #[derive(Default)]
 pub struct CdpState {
     /// `(connection, method, params, sessionId)`, in order.
@@ -27,6 +29,16 @@ pub struct CdpState {
     pub require_token: Option<&'static str>,
     /// What `/json/version` names instead of this stub.
     pub advertise: Option<&'static str>,
+    /// The page: where it is and what it holds.
+    pub url: String,
+    pub title: String,
+    /// `document.body.innerText`; `None` is a page without a body.
+    pub text: Option<String>,
+    pub html: String,
+    /// `Page.navigate` answers with this as its `errorText`.
+    pub error_text: Option<&'static str>,
+    /// The documents loaded so far: the page's `loaderId` is `loader-<n>`.
+    pub loads: usize,
     pub connections: usize,
     /// Connections whose socket has ended.
     pub closed: usize,
@@ -133,7 +145,10 @@ async fn connection(mut socket: WebSocket, state: Cdp) {
         let (fail, drop_it, empty_product) = {
             let mut st = state.lock().expect("state");
             st.calls
-                .push((number, method.clone(), params, session.clone()));
+                .push((number, method.clone(), params.clone(), session.clone()));
+            if method == "Target.createTarget" {
+                targets += 1;
+            }
             (
                 st.fail.contains(&method.as_str()),
                 st.drop_on == Some(method.as_str()),
@@ -143,22 +158,17 @@ async fn connection(mut socket: WebSocket, state: Cdp) {
         if drop_it {
             break;
         }
-        let result = match method.as_str() {
-            "Target.createBrowserContext" => {
-                contexts += 1;
-                json!({"browserContextId": format!("context-{contexts}")})
-            }
-            "Target.createTarget" => {
-                targets += 1;
-                json!({"targetId": format!("page-{targets}")})
-            }
-            "Target.attachToTarget" => json!({"sessionId": format!("page-{targets}-session-1")}),
-            "Browser.getVersion" => {
-                json!({"product": if empty_product { "" } else { "Chrome/143.0.0.0" }})
-            }
-            "Runtime.evaluate" => json!({"result": {"type": "undefined"}}),
-            "Page.navigate" => json!({"frameId": "page-1"}),
-            _ => json!({}),
+        let (result, before, after) = pages::answer(
+            &mut state.lock().expect("state"),
+            &method,
+            &params,
+            targets,
+            &mut contexts,
+        );
+        let result = if method == "Browser.getVersion" && empty_product {
+            json!({"product": ""})
+        } else {
+            result
         };
         let mut reply = if fail {
             json!({"id": request["id"], "error": {"code": -32000, "message": "stub says no"}})
@@ -168,19 +178,14 @@ async fn connection(mut socket: WebSocket, state: Cdp) {
         if let Some(session) = &session {
             reply["sessionId"] = json!(session);
         }
-        let mut out = vec![reply];
-        if method == "Page.navigate"
-            && let Some(session) = &session
-        {
-            for id in [session.as_str(), "page-1-session"] {
-                out.push(
-                    json!({"method": "Network.requestWillBeSent", "sessionId": id, "params": {
-                        "requestId": "r1", "wallTime": 1.5,
-                        "request": {"url": "http://app.test/", "method": "GET", "headers": {}}
-                    }}),
-                );
-            }
-        }
+        let out = if fail {
+            vec![reply]
+        } else {
+            pages::stamp(before, session.as_deref())
+                .chain([reply])
+                .chain(pages::stamp(after, session.as_deref()))
+                .collect()
+        };
         for message in out {
             let _ = socket.send(Message::Text(message.to_string().into())).await;
         }
@@ -476,21 +481,29 @@ fn probe_fails_without_a_product_name_or_a_version_and_still_closes() {
 /// The console and network steps read the buffers and never touch the page:
 /// without the refusal "no console errors" would pass on a page nobody read.
 #[test]
-fn every_step_on_a_cdp_session_fails_at_once_and_sends_nothing() {
+fn an_unsupported_step_fails_fatal_and_sends_nothing() {
     let _guard = serial();
     let stub = start_cdp(CdpState::default());
     let handle = init_cdp(&stub.ws(), json!({}));
     let dir = artifacts();
     let steps = take(bddkit_browser::bddkit_list_steps());
     let count = u32::try_from(steps.as_array().expect("an array").len()).expect("fits");
-    for index in 0..count {
+    let supported = [
+        AM_ON,
+        RELOAD,
+        SHOULD_BE_ON,
+        TITLE_SHOULD_BE,
+        PAGE_CONTAINS,
+        PAGE_NOT_CONTAINS,
+        DUMP_DOM,
+    ];
+    for index in (0..count).filter(|i| !supported.contains(i)) {
         let r = dispatch(handle, index, &["1", "2", "3"], Some("doc"), dir.path());
         assert_eq!(r["status"], "fatal", "step {index}: {r}");
-        assert!(
-            r["error"]
-                .as_str()
-                .is_some_and(|e| e.contains("not ready for protocol cdp")),
-            "step {index}: {r}"
+        assert_eq!(
+            r["error"],
+            format!("step {index} is not supported on obscura yet"),
+            "{r}"
         );
     }
     assert_eq!(stub.methods(), OPEN);
