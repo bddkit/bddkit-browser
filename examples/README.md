@@ -1,6 +1,6 @@
 # Running the example
 
-One demo site, four commands, run from the repository root. `bddkit` resolves `paths` in a config against the config file's folder, so `browser.yaml`'s `paths: [features]` means `examples/features`. Everything needs `cargo build --release` first, and bddkit 0.6.0 or later (an older host resolves `paths` against the working directory).
+One demo site, four commands, run from the repository root. `bddkit` resolves `paths` in a config against the config file's folder, so `browser.yaml`'s `paths: [features]` means `examples/features`. Everything needs `cargo build --release` first, and bddkit 0.7.0 or later.
 
 ```bash
 bddkit plugin install api            # the HTTP steps of order.feature: the host has none built in
@@ -15,7 +15,7 @@ The site is plain HTML and vanilla JavaScript in `examples/site/static/`; edit a
 |---|---|
 | `features/login.feature` | `I am on`, `I fill in` by label / name, `I press`, `I should be on` with a query string, the per-scenario reset (a login never leaks into the next scenario) |
 | `features/order.feature` | The bridge: a click in the browser, an eventual assertion that the browser itself sent the `POST /api/orders` request and it answered `201`, the status read into a variable, a clean console, the order id read into a variable, then the `api` plugin's HTTP steps read the same order from the API |
-| `features/forms.feature` | select, checkbox, textarea, attribute and script results as variables, a form round trip |
+| `features/forms.feature` | select, checkbox, textarea, a file input, attribute and script results as variables, a form round trip |
 | `features/evidence.feature` | `I take a screenshot`, `I dump the DOM` and `I dump the DOM of` and where they land under `I am in debug mode`; a second dump of a kind gets the next `-<n>` |
 | `features/console.feature` | `the browser console should have no errors` on a clean page, then `I dump the browser console` / `I dump the network log` for their own sake |
 
@@ -51,7 +51,7 @@ The first run downloads Firefox and geckodriver — hundreds of megabytes, once 
 bddkit run --config examples/browser.yaml tests/features/failing.feature
 ```
 
-A positional path argument overrides `paths`, so this runs only `tests/features/failing.feature` (a scenario that expects the wrong `<h1>` on `/login`, kept in this repository to prove the dump rather than as part of the demo). The failure prints the current URL and title, a screenshot path under the run's temp directory, and the last WebDriver request and reply.
+A positional path argument overrides `paths`, so this runs only `tests/features/failing.feature` (a scenario that expects the wrong `<h1>` on `/login`, kept in this repository to prove the dump rather than as part of the demo). The failure prints the current URL and title, a screenshot path in the artifacts directory, the console and network logs, and the last WebDriver request and reply; see [Evidence](../README.md#evidence).
 
 ## The Selenium container and `localhost`
 

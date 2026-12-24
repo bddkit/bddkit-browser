@@ -5,7 +5,11 @@ Feature: every kind of form control
     When I select "Latvia" from "Country"
     And I check "Newsletter"
     And I fill in "About you" with "Tester at large"
-    Then the "country" field should contain "lv"
+    # The plugin and the browser must both see the path, also when the browser runs in a container.
+    # /etc/hosts exists on both, on Unix only: change the path on Windows. The form does not upload it.
+    And I attach the file "/etc/hosts" to "Avatar"
+    Then the "[data-test=avatar-name]" element should contain "hosts"
+    And the "country" field should contain "lv"
     And the "Newsletter" checkbox should be checked
     And the "bio" field should contain "Tester at large"
     When I uncheck "Newsletter"
