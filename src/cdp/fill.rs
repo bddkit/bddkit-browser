@@ -101,7 +101,7 @@ impl Cdp {
                 self.enter()?;
                 submitted = true;
                 // As after a click: a submit has loaded on return.
-                self.run("").map_err(Error::Failed)?;
+                self.round_trip().map_err(Error::Failed)?;
             }
         }
         if !changed {
@@ -161,6 +161,6 @@ impl Cdp {
         self.call("DOM.setFileInputFiles", &params)
             .map_err(|e| element_error(doing, e))?;
         // The page's handler may have left the page.
-        self.run("").map_err(Error::Failed)
+        self.round_trip().map_err(Error::Failed)
     }
 }

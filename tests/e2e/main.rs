@@ -344,8 +344,17 @@ fn the_examples_pass_on_a_managed_firefox() {
     }
     let site = start_site();
     let names = feature_names(&examples());
-    let files: Vec<&str> = names.iter().map(String::as_str).collect();
-    let dir = project_managed("managed", &site, &examples(), &files);
+    // The reset too: user contexts are the browser's doing, so Firefox gets its own run of it.
+    let files: Vec<String> = names
+        .iter()
+        .map(|name| format!("examples/features/{name}"))
+        .chain([
+            "tests/features/reset.feature".to_string(),
+            "tests/features/reset_tabs.feature".to_string(),
+        ])
+        .collect();
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    let dir = project_managed("managed", &site, &root(), &files);
     let out = run(&bin, &dir);
     assert!(
         out.status.success(),

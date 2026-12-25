@@ -407,47 +407,43 @@ fn close_disposes_the_context_and_then_the_socket() {
 }
 
 #[test]
-fn reset_clears_storage_then_cookies_then_leaves_the_page() {
+fn reset_opens_a_new_context_and_page_and_disposes_of_the_old_one() {
     let _guard = serial();
     let stub = start_cdp(CdpState::default());
     let handle = init_cdp(&stub.ws(), json!({}));
     stub.state.lock().expect("state").calls.clear();
     assert_eq!(reset(handle)["ok"], true);
+    let mut expected = OPEN.to_vec();
+    expected.push("Target.disposeBrowserContext");
+    assert_eq!(stub.methods(), expected);
     assert_eq!(
-        stub.methods(),
-        [
-            "Runtime.releaseObjectGroup",
-            "Runtime.evaluate",
-            "Network.clearBrowserCookies",
-            "Page.navigate",
-            // Lets the events of leaving the page arrive.
-            "Runtime.evaluate"
-        ]
+        stub.calls("Target.disposeBrowserContext")[0].1,
+        json!({"browserContextId": "context-1"})
     );
-    let storage = &stub.calls("Runtime.evaluate")[0];
-    let script = storage.1["expression"].as_str().expect("an expression");
-    assert!(script.contains("localStorage.clear()"), "{script}");
-    assert!(script.contains("sessionStorage.clear()"), "{script}");
-    assert_eq!(storage.2.as_deref(), Some("page-1-session-1"));
+    let enabled = stub.calls("Page.enable")[0].2.clone();
+    assert_eq!(enabled.as_deref(), Some("page-2-session-1"));
+    stub.state.lock().expect("state").calls.clear();
+    assert_eq!(drop_instance(handle)["ok"], true);
     assert_eq!(
-        stub.calls("Page.navigate")[0].1,
-        json!({"url": "about:blank"})
+        stub.calls("Target.disposeBrowserContext")[0].1,
+        json!({"browserContextId": "context-2"})
     );
-    drop_instance(handle);
 }
 
 #[test]
 fn a_refused_reset_names_what_was_being_done_and_the_method() {
     let _guard = serial();
-    let stub = start_cdp(CdpState {
-        fail: vec!["Network.clearBrowserCookies"],
-        ..Default::default()
-    });
+    let stub = start_cdp(CdpState::default());
     let handle = init_cdp(&stub.ws(), json!({}));
+    stub.state.lock().expect("state").fail = vec!["Target.createBrowserContext"];
     let r = reset(handle);
     let error = r["error"].as_str().expect("error");
-    assert!(error.starts_with("deleting cookies: "), "{error}");
-    assert!(error.contains("Network.clearBrowserCookies"), "{error}");
+    assert!(
+        error.starts_with("replacing the browser context: "),
+        "{error}"
+    );
+    assert!(error.contains("Target.createBrowserContext"), "{error}");
+    assert!(stub.calls("Target.disposeBrowserContext").is_empty());
     drop_instance(handle);
 }
 
@@ -455,11 +451,9 @@ fn a_refused_reset_names_what_was_being_done_and_the_method() {
 #[test]
 fn a_dropped_socket_fails_the_waiting_call_and_every_later_one_at_once() {
     let _guard = serial();
-    let stub = start_cdp(CdpState {
-        drop_on: Some("Runtime.evaluate"),
-        ..Default::default()
-    });
+    let stub = start_cdp(CdpState::default());
     let handle = init_cdp(&stub.ws(), json!({}));
+    stub.state.lock().expect("state").drop_on = Some("Target.createBrowserContext");
     let started = Instant::now();
     for _ in 0..2 {
         let r = reset(handle);

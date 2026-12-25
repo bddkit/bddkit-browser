@@ -50,7 +50,7 @@ impl Cdp {
         // A command sent after a click that started a navigation is answered
         // on the new page, once it has loaded.
         if clicked {
-            self.run("").map_err(Error::Failed)?;
+            self.round_trip().map_err(Error::Failed)?;
         }
         Ok(())
     }

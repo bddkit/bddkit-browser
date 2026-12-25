@@ -1,5 +1,5 @@
 //! WebDriver BiDi: the events of the session, folded into the instance's
-//! `Buffers`.
+//! `Buffers`, and the few commands `WebDriver` classic has no word for.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -74,8 +74,17 @@ impl Buffers {
     }
 }
 
-/// The subscribe opens the channel, so it gets little time.
+/// How long a command may take; the subscribe, which opens the channel, less.
+const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 const SUBSCRIBE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A command the driver did not carry out.
+#[derive(Debug)]
+pub struct Refused {
+    /// The protocol's error code; `None` when there was no answer at all.
+    pub code: Option<String>,
+    pub message: String,
+}
 
 pub struct Bidi {
     connection: Connection,
@@ -103,17 +112,31 @@ impl Bidi {
             &json!({"events": EVENTS}),
             SUBSCRIBE_TIMEOUT,
         )
-        .map_err(|e| format!("BiDi subscribe: {e}"))?;
+        .map_err(|e| format!("BiDi subscribe: {}", e.message))?;
         Ok(bidi)
     }
 
-    fn send(&self, method: &str, params: &Value, deadline: Duration) -> Result<Value, String> {
-        let mut reply = self.connection.request(method, params, None, deadline)?;
+    /// Sends one command and waits for its `result`.
+    pub fn call(&self, method: &str, params: &Value) -> Result<Value, Refused> {
+        self.send(method, params, CALL_TIMEOUT)
+    }
+
+    fn send(&self, method: &str, params: &Value, deadline: Duration) -> Result<Value, Refused> {
+        let mut reply = self
+            .connection
+            .request(method, params, None, deadline)
+            .map_err(|message| Refused {
+                code: None,
+                message,
+            })?;
         if reply["type"] == "success" {
             return Ok(reply["result"].take());
         }
         let text = reply["message"].as_str().unwrap_or("unknown error");
-        Err(format!("{method}: {text}"))
+        Err(Refused {
+            code: reply["error"].as_str().map(str::to_string),
+            message: format!("{method}: {text}"),
+        })
     }
 
     pub fn set_debug(&self, on: bool) {

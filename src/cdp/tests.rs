@@ -223,21 +223,40 @@ fn instance(answer: impl Fn(&Value) -> Option<Vec<Value>> + Send + 'static) -> I
     Instance::open(config, false).expect("open")
 }
 
-/// A reply comes before the events its command caused.
 #[test]
-fn reset_leaves_nothing_of_the_old_page_in_the_buffers() {
-    let instance = instance(|request| {
-        (request["method"] == "Page.navigate").then(|| {
-            let mut out = vec![json!({"id": request["id"], "result": {}}), json!(50)];
-            out.extend(page_events("page-1-session-1"));
-            out
-        })
+fn after_a_reset_only_the_new_page_fills_the_buffers() {
+    let pages = std::sync::atomic::AtomicU32::new(1);
+    let instance = instance(move |request| {
+        let id = &request["id"];
+        let reply = |result: Value, session: &str| {
+            let mut out = vec![json!({"id": id, "result": result}), json!(50)];
+            out.extend(page_events(session));
+            Some(out)
+        };
+        match request["method"].as_str() {
+            Some("Target.attachToTarget") => {
+                let pages = pages.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Some(vec![
+                    json!({"id": id, "result": {"sessionId": format!("session-{pages}")}}),
+                ])
+            }
+            // The old page's last words.
+            Some("Target.disposeBrowserContext") => reply(json!({}), "session-1"),
+            Some("Runtime.evaluate") => reply(
+                json!({"result": {"type": "string", "value": "t"}}),
+                "session-2",
+            ),
+            _ => None,
+        }
     });
     instance.reset().expect("reset");
     std::thread::sleep(Duration::from_millis(200));
+    assert!(instance.buffers.lock().expect("buffers").console.is_empty());
+    instance.backend.title().expect("title");
+    std::thread::sleep(Duration::from_millis(200));
     let buffers = instance.buffers.lock().expect("buffers");
-    assert!(buffers.console.is_empty(), "{:?}", buffers.console);
-    assert!(buffers.network.is_empty(), "{:?}", buffers.network);
+    assert!(!buffers.console.is_empty());
+    assert!(!buffers.network.is_empty());
 }
 
 #[test]
@@ -250,8 +269,7 @@ fn a_script_that_throws_something_other_than_an_error_fails() {
                     "exception": {"type": "string", "value": "boom"}}}})]
         })
     });
-    let error = instance.reset().expect_err("thrown");
-    assert!(error.contains("clearing web storage"), "{error}");
+    let error = instance.backend.title().expect_err("thrown").to_string();
     assert!(error.contains("boom"), "{error}");
 }
 

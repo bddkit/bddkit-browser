@@ -248,13 +248,4 @@ impl Cdp {
             .map_err(|e| element_error(doing, e))?;
         string(&reply, "outerHTML").map_err(Error::Failed)
     }
-
-    /// Lets the browser forget every handle given out so far.
-    pub fn release_elements(&self) -> Result<(), String> {
-        self.call(
-            "Runtime.releaseObjectGroup",
-            &json!({"objectGroup": HANDLES}),
-        )
-        .map(drop)
-    }
 }

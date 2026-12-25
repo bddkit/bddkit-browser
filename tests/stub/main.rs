@@ -51,6 +51,12 @@ pub struct StubState {
     /// When true the session reply advertises `webSocketUrl` as an
     /// unreachable `wss://` endpoint instead of the stub's own `ws://`.
     pub bidi_wss: bool,
+    /// The socket answers every user context command with `unknown command`.
+    pub no_user_contexts: bool,
+    /// The next call of this `BiDi` method is refused.
+    pub refuse_once: Option<&'static str>,
+    /// How many user contexts were created.
+    pub user_contexts: u32,
     /// Sent on the socket right after the subscribe is acknowledged.
     pub events: Vec<Value>,
     /// Filled by `start_stub`.
@@ -101,13 +107,44 @@ async fn bidi_socket(
         for event in events {
             let _ = socket.send(Message::Text(event.to_string().into())).await;
         }
-        // Stay open until the plugin closes.
+        // The commands after it, until the plugin closes.
         while let Some(Ok(message)) = socket.recv().await {
-            if matches!(message, Message::Close(_)) {
-                break;
+            match message {
+                Message::Close(_) => break,
+                Message::Text(text) => {
+                    let answer = bidi_answer(&state, &text).to_string();
+                    let _ = socket.send(Message::Text(answer.into())).await;
+                }
+                _ => {}
             }
         }
     })
+}
+
+/// A user context command, recorded as `BiDi <method> <params>`.
+fn bidi_answer(state: &Shared, text: &str) -> Value {
+    let v: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+    let method = v["method"].as_str().unwrap_or("");
+    let mut st = state.lock().expect("state");
+    st.calls.push(format!("BiDi {method} {}", v["params"]));
+    if st.no_user_contexts {
+        return json!({"id": v["id"], "type": "error",
+            "error": "unknown command", "message": "stub: no user contexts"});
+    }
+    if st.refuse_once == Some(method) {
+        st.refuse_once = None;
+        return json!({"id": v["id"], "type": "error",
+            "error": "unknown error", "message": "stub: refused"});
+    }
+    let result = match method {
+        "browser.createUserContext" => {
+            st.user_contexts += 1;
+            json!({"userContext": format!("user-{}", st.user_contexts)})
+        }
+        "browsingContext.create" => json!({"context": format!("tab-{}", st.user_contexts)}),
+        _ => json!({}),
+    };
+    json!({"id": v["id"], "type": "success", "result": result})
 }
 
 fn reply(v: Value) -> (StatusCode, Json<Value>) {
@@ -158,7 +195,7 @@ async fn handle(
             reply(json!({"sessionId": "s1", "capabilities": caps}))
         }
         ("DELETE", ["session", "s1"] | ["session", "s1", "cookie"])
-        | ("POST", ["session", "s1", "refresh"]) => reply(Value::Null),
+        | ("POST", ["session", "s1", "refresh" | "window"]) => reply(Value::Null),
         ("POST", ["session", "s1", "url"]) => {
             st.url = req["url"].as_str().unwrap_or("").to_string();
             reply(Value::Null)

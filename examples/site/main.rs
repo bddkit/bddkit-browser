@@ -148,6 +148,23 @@ async fn xpath() -> Html<String> {
     Html(include_str!("static/xpath.html").replace("{{rows}}", &rows))
 }
 
+/// Fills and reads every storage of an origin, for the reset between scenarios.
+async fn storage() -> Html<&'static str> {
+    Html(include_str!("static/storage.html"))
+}
+
+/// A tab that reports itself on the console for as long as it lives.
+async fn pinging() -> Html<&'static str> {
+    Html(
+        "<!doctype html><title>Pinging</title><script>setInterval(() => console.error('the tab is alive'), 100)</script>",
+    )
+}
+
+/// A service worker that does nothing but be registered.
+async fn worker() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "text/javascript")], "")
+}
+
 async fn read() -> Html<&'static str> {
     Html(include_str!("static/read.html"))
 }
@@ -236,6 +253,9 @@ fn router() -> Router {
         .route("/broken", get(broken))
         .route("/xpath", get(xpath))
         .route("/read", get(read))
+        .route("/storage", get(storage))
+        .route("/sw.js", get(worker))
+        .route("/pinging", get(pinging))
         .route("/pixel.svg", get(pixel))
         .route("/click", get(click))
         .route("/fill", get(fill))
