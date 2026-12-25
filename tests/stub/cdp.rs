@@ -520,6 +520,36 @@ fn probe_fails_without_a_product_name_or_a_version_and_still_closes() {
     }
 }
 
+/// The steps that run on a CDP session; `steps::route` refuses the others.
+/// `coverage` demands e2e scenarios for every one of these.
+pub const ON_CDP: &[u32] = &[
+    AM_ON,
+    RELOAD,
+    SHOULD_BE_ON,
+    TITLE_SHOULD_BE,
+    PAGE_CONTAINS,
+    PAGE_NOT_CONTAINS,
+    DUMP_DOM,
+    READ_ATTR,
+    DUMP_DOM_OF,
+    READ_TEXT,
+    ELEMENT_CONTAINS,
+    ELEMENT_NOT_CONTAINS,
+    VISIBLE,
+    NOT_VISIBLE,
+    FIELD_CONTAINS,
+    CHECKED,
+    UNCHECKED,
+    FOLLOW,
+    PRESS,
+    CLICK_ON,
+    CHECK,
+    UNCHECK,
+    FILL_IN,
+    SELECT,
+    ATTACH,
+];
+
 /// The console and network steps read the buffers and never touch the page:
 /// without the refusal "no console errors" would pass on a page nobody read.
 #[test]
@@ -530,34 +560,7 @@ fn an_unsupported_step_fails_fatal_and_sends_nothing() {
     let dir = artifacts();
     let steps = take(bddkit_browser::bddkit_list_steps());
     let count = u32::try_from(steps.as_array().expect("an array").len()).expect("fits");
-    let supported = [
-        AM_ON,
-        RELOAD,
-        SHOULD_BE_ON,
-        TITLE_SHOULD_BE,
-        PAGE_CONTAINS,
-        PAGE_NOT_CONTAINS,
-        DUMP_DOM,
-        READ_ATTR,
-        DUMP_DOM_OF,
-        READ_TEXT,
-        ELEMENT_CONTAINS,
-        ELEMENT_NOT_CONTAINS,
-        VISIBLE,
-        NOT_VISIBLE,
-        FIELD_CONTAINS,
-        CHECKED,
-        UNCHECKED,
-        FOLLOW,
-        PRESS,
-        CLICK_ON,
-        CHECK,
-        UNCHECK,
-        FILL_IN,
-        SELECT,
-        ATTACH,
-    ];
-    for index in (0..count).filter(|i| !supported.contains(i)) {
+    for index in (0..count).filter(|i| !ON_CDP.contains(i)) {
         let r = dispatch(handle, index, &["1", "2", "3"], Some("doc"), dir.path());
         assert_eq!(r["status"], "fatal", "step {index}: {r}");
         assert_eq!(

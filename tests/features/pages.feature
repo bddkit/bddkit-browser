@@ -1,4 +1,4 @@
-Feature: the phase-1 steps on Obscura
+Feature: open, read, reload and dump a page on every browser
 
   Scenario: open, read, reload and dump a page
     Given I am on "/"

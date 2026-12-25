@@ -15,9 +15,14 @@ Feature: every kind of form control
     When I uncheck "Newsletter"
     Then the "Newsletter" checkbox should be unchecked
     When I read the "placeholder" attribute of "#bio" as "hint"
-    And I execute the script "return document.title"
     Then variable "hint" should be equal to "A line or two"
-    And variable "script_result" should be equal to "Profile — bddkit demo"
     When I check "Newsletter"
     And I press "Save"
     Then the "[data-test=summary]" element should contain "country=lv newsletter=yes bio=Tester at large"
+
+  # Its own scenario: tests/e2e leaves it out on Obscura, which runs no script step yet.
+  @script
+  Scenario: what a script returns is a variable
+    Given I am on "/profile"
+    When I execute the script "return document.title"
+    Then variable "script_result" should be equal to "Profile — bddkit demo"

@@ -1,0 +1,42 @@
+//! Which features `tests/e2e` runs on which browser: the one place where the
+//! two differ. The coverage test of the stub suite reads it too, so a step
+//! counts only in a feature that really runs.
+
+/// The same files on Chrome and on Obscura; only the `browser` resource
+/// differs.
+pub const BOTH: &[&str] = &[
+    "examples/features/login.feature",
+    "examples/features/forms.feature",
+    "tests/features/lookup.feature",
+    "tests/features/read.feature",
+    "tests/features/click.feature",
+    "tests/features/fill.feature",
+    "tests/features/pages.feature",
+];
+
+#[allow(dead_code, reason = "the stub suite does not read it")]
+pub const CHROME_ONLY: &[&str] = &[
+    // A date is typed in the order of the browser's locale there.
+    "tests/features/fill_chrome.feature",
+];
+
+pub const OBSCURA_ONLY: &[&str] = &[
+    // One scenario for each difference in filling a form:
+    // - a date is typed as the field holds it, not in the locale's order;
+    // - `change` follows each Enter and the end of the step, where Chrome
+    //   waits for the field to lose focus;
+    // - so a textarea and a `change` field send it without losing focus;
+    // - an option chosen again stays chosen in a multiple select, where
+    //   WebDriver's click takes it back;
+    // - a tracked field hears that it was emptied, which WebDriver's clear
+    //   hides from it;
+    // - a select sends `input` and `change`, Chrome only `change`.
+    "tests/features/fill_obscura.feature",
+];
+
+/// The tag of a scenario of a `BOTH` file that Obscura leaves out: scripts
+/// (steps 10 and 11) do not run there yet.
+pub const OBSCURA_LEAVES_OUT: &str = "script";
+
+/// One scenario for each way a step fails on purpose, each run by its own test.
+pub const OBSCURA_FAILING: &str = "tests/features/obscura_failing.feature";

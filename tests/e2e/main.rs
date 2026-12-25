@@ -16,6 +16,9 @@
     reason = "helpers here are not #[test] functions, so clippy.toml's allow-*-in-tests misses them"
 )]
 
+mod obscura_failing;
+mod suite;
+
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -152,7 +155,14 @@ fn setup_project(name: &str, from: &Path, files: &[&str]) -> PathBuf {
     std::fs::create_dir_all(dir.join("features")).expect("mkdir");
     std::fs::create_dir_all(dir.join(".bddkit")).expect("mkdir");
     for file in files {
-        std::fs::copy(from.join(file), dir.join("features").join(file)).expect("copy");
+        let name = Path::new(file).file_name().expect("a file name");
+        let target = dir.join("features").join(name);
+        assert!(
+            !target.exists(),
+            "two features in one file: {}",
+            target.display()
+        );
+        std::fs::copy(from.join(file), target).expect("copy");
     }
     std::fs::write(
         dir.join(".bddkit/plugins.yaml"),
@@ -206,6 +216,10 @@ fn run(bin: &Path, dir: &Path) -> std::process::Output {
         .current_dir(dir)
         .output()
         .expect("bddkit")
+}
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
 fn examples() -> PathBuf {
@@ -382,8 +396,8 @@ fn obscura_stand() -> Option<(PathBuf, String)> {
 
 /// A throwaway project on the Obscura at `url`, with only the DOM dumped on a
 /// failed step: a screenshot is not there yet.
-fn project_obscura(name: &str, site: &Site, url: &str, file: &str) -> PathBuf {
-    let dir = setup_project(name, &negatives(), &[file]);
+fn project_obscura(name: &str, site: &Site, url: &str, from: &Path, files: &[&str]) -> PathBuf {
+    let dir = setup_project(name, from, files);
     let site_url = format!("http://localhost:{}", site.port);
     let browser_block = format!(
         "  browser:\n    obscura:\n      browser: obscura\n      url: {url}\n      base_url: {site_url}\n      on_failure: dom\n      find_timeout_secs: 1\n"
@@ -422,119 +436,18 @@ fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
 }
 
 #[test]
-fn the_obscura_page_steps_pass_against_the_demo_site() {
-    let Some((bin, url)) = obscura_stand() else {
-        return;
-    };
-    let site = start_site();
-    let dir = project_obscura("obscura-pages", &site, &url, "obscura_pages.feature");
-    let (code, output) = bddkit(&bin, &dir, &["run"]);
-    assert_eq!(code, Some(0), "{output}");
-    let dom = find_file(&dir.join("artifacts"), "dom-1.html")
-        .unwrap_or_else(|| panic!("no DOM dump: {output}"));
-    let html = std::fs::read_to_string(dom).expect("the dump");
-    assert!(html.contains("<h1>Sign in</h1>"), "{html}");
-}
-
-/// Runs the one scenario of `obscura_failing.feature` tagged `tag` and checks
-/// that it failed for `error`, in which `{site}` is the demo site's URL, and
-/// left a DOM dump behind.
-fn obscura_scenario_fails(tag: &str, error: &str) -> Option<(String, String)> {
-    let (bin, url) = obscura_stand()?;
-    let site = start_site();
-    let dir = project_obscura(tag, &site, &url, "obscura_failing.feature");
-    let (code, output) = bddkit(&bin, &dir, &["run", "--tag", tag]);
-    assert_eq!(code, Some(1), "{output}");
-    let error = error.replace("{site}", &format!("http://localhost:{}", site.port));
-    assert!(output.contains(&error), "no {error:?} in:\n{output}");
-    let dom = find_file(&dir.join("artifacts"), "dom-1.html")
-        .unwrap_or_else(|| panic!("no DOM dump: {output}"));
-    Some((output, std::fs::read_to_string(dom).expect("the dump")))
-}
-
-#[test]
-fn obscura_fails_to_open_an_address_nothing_listens_on() {
-    let Some((output, _)) =
-        obscura_scenario_fails("step0", "cannot open http://127.0.0.1:1/: Page.navigate: ")
-    else {
-        return;
-    };
-    // Not some other refusal, such as a block on private addresses.
-    assert!(output.contains("Connection refused"), "{output}");
-}
-
-#[test]
-fn obscura_fails_on_the_wrong_url() {
-    obscura_scenario_fails(
-        "step15",
-        r#"the browser is on {site}/login, expected "/elsewhere""#,
-    );
-}
-
-#[test]
-fn obscura_fails_on_the_wrong_title() {
-    obscura_scenario_fails(
-        "step16",
-        r#"the title is "Sign in — bddkit demo", expected "Sign out""#,
-    );
-}
-
-#[test]
-fn obscura_fails_on_text_that_is_not_on_the_page() {
-    obscura_scenario_fails("step17", r#"the page does not contain "No such words""#);
-}
-
-#[test]
-fn obscura_fails_on_text_that_is_on_the_page() {
-    obscura_scenario_fails("step18", r#"the page contains "Sign in""#);
-}
-
-#[test]
-fn obscura_fails_to_read_an_attribute_of_a_missing_element() {
-    obscura_scenario_fails("no-element", r##"no element "#nope" found within 1s"##);
-}
-
-#[test]
-fn obscura_fails_on_a_missing_attribute() {
-    obscura_scenario_fails(
-        "no-attribute",
-        r#"the element has no attribute "data-nope""#,
-    );
-}
-
-#[test]
-fn obscura_fails_on_an_xpath_that_does_not_parse() {
-    obscura_scenario_fails(
-        "bad-xpath",
-        r#"SyntaxError: unexpected end in XPath "//a[""#,
-    );
-}
-
-#[test]
-fn obscura_fails_on_an_xpath_that_finds_an_attribute() {
-    obscura_scenario_fails(
-        "xpath-attribute",
-        r#"SyntaxError: the first match is not an element in XPath "//input/@name""#,
-    );
-}
-
-#[test]
-fn obscura_fails_on_a_css_selector_that_does_not_parse() {
-    obscura_scenario_fails("bad-css", "Failed to parse selector 'a['");
-}
-
-#[test]
-fn obscura_fails_to_dump_a_missing_element() {
-    obscura_scenario_fails("no-dump", r##"no element "#nope" on the page"##);
-}
-
-#[test]
 fn doctor_live_probes_obscura() {
     let Some((bin, url)) = obscura_stand() else {
         return;
     };
     let site = start_site();
-    let dir = project_obscura("obscura-doctor", &site, &url, "obscura_pages.feature");
+    let dir = project_obscura(
+        "obscura-doctor",
+        &site,
+        &url,
+        &negatives(),
+        &["pages.feature"],
+    );
     let (code, output) = bddkit(&bin, &dir, &["doctor", "--live"]);
     assert_eq!(code, Some(0), "{output}");
     assert!(
@@ -543,18 +456,61 @@ fn doctor_live_probes_obscura() {
     );
 }
 
-/// Runs `lookup.feature` and checks what its steps cannot: the dump of one
-/// element.
-fn lookup_table_passes(bin: &Path, dir: &Path) {
-    let (code, output) = bddkit(bin, dir, &["run", "--cucumber-json", "report.json"]);
+/// Every file called `dom-<n>.html` under `dir`, read.
+fn dom_dumps(dir: &Path) -> Vec<String> {
+    let mut dumps = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            dumps.extend(dom_dumps(&path));
+        } else if entry.file_name().to_string_lossy().starts_with("dom-") {
+            dumps.push(std::fs::read_to_string(path).expect("the dump"));
+        }
+    }
+    dumps
+}
+
+/// Runs a project of the shared features and checks what their steps cannot:
+/// the content of the dumps of one element and of the page.
+fn features_pass(bin: &Path, dir: &Path, args: &[&str]) {
+    let mut run = vec!["run", "--cucumber-json", "report.json"];
+    run.extend(args);
+    let (code, output) = bddkit(bin, dir, &run);
     assert_eq!(code, Some(0), "{output}");
-    let dom = find_file(&dir.join("artifacts"), "dom-1.html")
-        .unwrap_or_else(|| panic!("no DOM dump: {output}"));
-    let html = std::fs::read_to_string(dom).expect("the dump");
+    let dumps = dom_dumps(&dir.join("artifacts"));
     assert!(
-        html.starts_with("<a ") && html.contains("data-id=\"new-order\""),
-        "{html}"
+        dumps
+            .iter()
+            .any(|html| html.starts_with("<a ") && html.contains("data-id=\"new-order\"")),
+        "no dump of the one link: {dumps:?}"
     );
+    assert!(
+        dumps.iter().any(|html| html.contains("<h1>Sign in</h1>")),
+        "no dump of the page: {dumps:?}"
+    );
+}
+
+#[test]
+fn the_features_pass_on_chrome() {
+    let bin = require_stand!();
+    let site = start_site();
+    let files = [suite::BOTH, suite::CHROME_ONLY].concat();
+    let dir = project("features-chrome", &site, &root(), &files);
+    features_pass(&bin, &dir, &[]);
+}
+
+#[test]
+fn the_features_pass_on_obscura() {
+    let Some((bin, url)) = obscura_stand() else {
+        return;
+    };
+    let site = start_site();
+    let files = [suite::BOTH, suite::OBSCURA_ONLY].concat();
+    let dir = project_obscura("features-obscura", &site, &url, &root(), &files);
+    let without = format!("--tag=~{}", suite::OBSCURA_LEAVES_OUT);
+    features_pass(&bin, &dir, &[&without]);
+    assert_lookups_are_quick(&dir.join("report.json"));
+    assert_page_text_is_quick(&dir.join("report.json"));
 }
 
 /// Our evaluator's speed: the page holds about 6,000 elements. Every step that
@@ -581,46 +537,6 @@ fn assert_lookups_are_quick(report: &Path) {
     assert!(slowest < Duration::from_secs(1), "{slowest:?}");
 }
 
-#[test]
-fn the_lookup_table_passes_on_chrome() {
-    let bin = require_stand!();
-    let site = start_site();
-    let dir = project("lookup-chrome", &site, &negatives(), &["lookup.feature"]);
-    lookup_table_passes(&bin, &dir);
-}
-
-#[test]
-fn the_lookup_table_passes_on_obscura() {
-    let Some((bin, url)) = obscura_stand() else {
-        return;
-    };
-    let site = start_site();
-    let dir = project_obscura("lookup-obscura", &site, &url, "lookup.feature");
-    lookup_table_passes(&bin, &dir);
-    assert_lookups_are_quick(&dir.join("report.json"));
-}
-
-#[test]
-fn reading_elements_passes_on_chrome() {
-    let bin = require_stand!();
-    let site = start_site();
-    let dir = project("read-chrome", &site, &negatives(), &["read.feature"]);
-    let (code, output) = bddkit(&bin, &dir, &["run"]);
-    assert_eq!(code, Some(0), "{output}");
-}
-
-#[test]
-fn reading_elements_passes_on_obscura() {
-    let Some((bin, url)) = obscura_stand() else {
-        return;
-    };
-    let site = start_site();
-    let dir = project_obscura("read-obscura", &site, &url, "read.feature");
-    let (code, output) = bddkit(&bin, &dir, &["run", "--cucumber-json", "report.json"]);
-    assert_eq!(code, Some(0), "{output}");
-    assert_page_text_is_quick(&dir.join("report.json"));
-}
-
 /// The text of a page of about 7,000 elements takes under 2 s.
 fn assert_page_text_is_quick(report: &Path) {
     let report = std::fs::read(report).expect("the report");
@@ -640,286 +556,4 @@ fn assert_page_text_is_quick(report: &Path) {
     let took = Duration::from_nanos(step["result"]["duration"].as_u64().expect("a duration"));
     eprintln!("text of the large page: {took:?}");
     assert!(took < Duration::from_secs(2), "{took:?}");
-}
-
-#[test]
-fn obscura_fails_on_transformed_text_that_is_on_the_page() {
-    obscura_scenario_fails("transformed", r#"the page contains "SIGN IN""#);
-}
-
-#[test]
-fn obscura_fails_to_read_the_text_of_a_missing_element() {
-    obscura_scenario_fails("step12", r##"no element "#nope" found within 1s"##);
-}
-
-#[test]
-fn obscura_fails_on_text_an_element_does_not_show() {
-    obscura_scenario_fails(
-        "step19",
-        r##"element "#secret" does not contain "SECRET": its text is """##,
-    );
-}
-
-#[test]
-fn obscura_fails_on_text_an_element_shows() {
-    obscura_scenario_fails(
-        "step20",
-        r##"element "#upper" contains "SIGN IN": its text is "SIGN IN as Guest""##,
-    );
-}
-
-#[test]
-fn obscura_fails_on_a_hidden_element_that_should_be_visible() {
-    obscura_scenario_fails("step21", r##"element "#collapsed" is not visible"##);
-}
-
-#[test]
-fn obscura_fails_on_a_visible_element_that_should_not_be() {
-    obscura_scenario_fails("step22", r##"element "#beside-image" is visible"##);
-}
-
-#[test]
-fn obscura_fails_on_the_wrong_field_value() {
-    obscura_scenario_fails(
-        "step23",
-        r#"field "Name" holds "typed by the page", expected "from the attribute""#,
-    );
-}
-
-#[test]
-fn obscura_fails_on_an_unticked_checkbox() {
-    obscura_scenario_fails("step24", r#"field "Terms" is unchecked"#);
-}
-
-#[test]
-fn obscura_fails_on_a_ticked_checkbox() {
-    obscura_scenario_fails("step25", r#"field "News" is checked"#);
-}
-
-#[test]
-fn obscura_fails_on_the_shadow_text_of_a_hidden_host() {
-    obscura_scenario_fails(
-        "shadow-gone",
-        r##"element "#shadow-gone" does not contain "SECRET": its text is """##,
-    );
-}
-
-#[test]
-fn clicks_pass_on_chrome() {
-    let bin = require_stand!();
-    let site = start_site();
-    let dir = project("click-chrome", &site, &negatives(), &["click.feature"]);
-    let (code, output) = bddkit(&bin, &dir, &["run"]);
-    assert_eq!(code, Some(0), "{output}");
-}
-
-#[test]
-fn clicks_pass_on_obscura() {
-    let Some((bin, url)) = obscura_stand() else {
-        return;
-    };
-    let site = start_site();
-    let dir = project_obscura("click-obscura", &site, &url, "click.feature");
-    let (code, output) = bddkit(&bin, &dir, &["run"]);
-    assert_eq!(code, Some(0), "{output}");
-}
-
-#[test]
-fn obscura_fails_to_follow_a_boxless_link_under_a_banner() {
-    let error = r#"<a> is covered by <div class="notice banner">"#;
-    let Some((_, dom)) = obscura_scenario_fails("step2", error) else {
-        return;
-    };
-    // The dump is taken after the box was given and taken back.
-    assert!(!dom.contains("inline-block"), "{dom}");
-}
-
-#[test]
-fn obscura_fails_to_press_a_covered_button() {
-    obscura_scenario_fails(
-        "step3",
-        r#"<button> is covered by <div id="banner" class="cookie banner">"#,
-    );
-}
-
-#[test]
-fn obscura_fails_to_click_an_element_without_a_size() {
-    obscura_scenario_fails("step4", r#"<div id="zero" class="zero"> has no size"#);
-}
-
-#[test]
-fn obscura_fails_to_check_a_hidden_checkbox() {
-    obscura_scenario_fails(
-        "step7",
-        r#"<input id="hidden-box" class="gone"> is not displayed"#,
-    );
-}
-
-#[test]
-fn obscura_fails_to_uncheck_a_hidden_checkbox() {
-    obscura_scenario_fails(
-        "step8",
-        r#"<input id="hidden-ticked" class="gone"> is not displayed"#,
-    );
-}
-
-#[test]
-fn obscura_fails_to_press_a_button_that_is_not_displayed() {
-    obscura_scenario_fails("not-shown", r#"<button class="gone"> is not displayed"#);
-}
-
-#[test]
-fn obscura_fails_to_follow_a_missing_link() {
-    obscura_scenario_fails("no-link", r#"no link "Nowhere" found within 1s"#);
-}
-
-#[test]
-fn obscura_fails_to_press_a_missing_button() {
-    obscura_scenario_fails("no-button", r#"no button "Nothing" found within 1s"#);
-}
-
-#[test]
-fn obscura_fails_to_check_a_missing_field() {
-    obscura_scenario_fails("no-field", r#"no field "Nobody" found within 1s"#);
-}
-
-#[test]
-fn obscura_fails_to_follow_a_link_behind_a_modal_dialog() {
-    obscura_scenario_fails("modal", r#"<a> is covered by <dialog id="modal">"#);
-}
-
-#[test]
-fn obscura_fails_to_press_a_button_in_an_inert_form() {
-    obscura_scenario_fails("inert", "<button> is inside an inert <form>");
-}
-
-/// A refused field got no event at all: the checks come before the clear.
-fn nothing_is_typed(failed: Option<(String, String)>) {
-    if let Some((_, dom)) = failed {
-        assert!(dom.contains(">decoys[]<"), "{dom}");
-    }
-}
-
-/// Runs `files` of `tests/features` on Chrome.
-fn passes_on_chrome(name: &str, files: &[&str]) {
-    let bin = require_stand!();
-    let site = start_site();
-    let dir = project(name, &site, &negatives(), files);
-    let (code, output) = bddkit(&bin, &dir, &["run"]);
-    assert_eq!(code, Some(0), "{output}");
-}
-
-fn passes_on_obscura(name: &str, file: &str) {
-    let Some((bin, url)) = obscura_stand() else {
-        return;
-    };
-    let site = start_site();
-    let dir = project_obscura(name, &site, &url, file);
-    let (code, output) = bddkit(&bin, &dir, &["run"]);
-    assert_eq!(code, Some(0), "{output}");
-}
-
-#[test]
-fn filling_a_form_passes_on_chrome() {
-    passes_on_chrome("fill-chrome", &["fill.feature", "fill_chrome.feature"]);
-}
-
-#[test]
-fn filling_a_form_passes_on_obscura() {
-    passes_on_obscura("fill-obscura", "fill.feature");
-}
-
-#[test]
-fn the_obscura_only_ways_of_filling_a_form_pass() {
-    passes_on_obscura("fill-only-obscura", "fill_obscura.feature");
-}
-
-#[test]
-fn obscura_fails_to_fill_a_disabled_field() {
-    nothing_is_typed(obscura_scenario_fails(
-        "fill-disabled",
-        r#"cannot fill in <input id="disabled">: it is disabled"#,
-    ));
-}
-
-#[test]
-fn obscura_fails_to_fill_a_field_of_a_disabled_fieldset() {
-    nothing_is_typed(obscura_scenario_fails(
-        "fill-fieldset",
-        r#"cannot fill in <input id="in-fieldset">: it is disabled"#,
-    ));
-}
-
-#[test]
-fn obscura_fails_to_fill_a_read_only_field() {
-    nothing_is_typed(obscura_scenario_fails(
-        "fill-readonly",
-        r#"cannot fill in <input id="read-only">: it is read-only"#,
-    ));
-}
-
-#[test]
-fn obscura_fails_to_fill_a_hidden_field() {
-    nothing_is_typed(obscura_scenario_fails(
-        "fill-hidden",
-        r#"cannot fill in <input id="hidden-field" class="gone">: it is not displayed"#,
-    ));
-}
-
-#[test]
-fn obscura_fails_to_fill_in_a_checkbox() {
-    obscura_scenario_fails(
-        "fill-checkbox",
-        r#"cannot fill in <input id="box">: it is a checkbox, which takes no text"#,
-    );
-}
-
-#[test]
-fn obscura_fails_to_fill_a_contenteditable() {
-    obscura_scenario_fails(
-        "fill-editable",
-        r#"cannot fill in <div id="rich">: typing into a contenteditable is not supported on obscura"#,
-    );
-}
-
-#[test]
-fn obscura_fails_to_select_a_missing_option() {
-    obscura_scenario_fails("no-option", r#"no option "Nope" in field "options""#);
-}
-
-#[test]
-fn obscura_fails_to_select_a_disabled_option() {
-    obscura_scenario_fails(
-        "option-disabled",
-        r#"cannot select from <select id="options">: the option is disabled"#,
-    );
-}
-
-#[test]
-fn obscura_fails_to_select_an_option_of_a_disabled_group() {
-    obscura_scenario_fails(
-        "group-disabled",
-        r#"cannot select from <select id="options">: the option is disabled"#,
-    );
-}
-
-#[test]
-fn obscura_fails_to_select_from_a_disabled_select() {
-    obscura_scenario_fails(
-        "select-disabled",
-        r#"cannot select from <select id="disabled-select">: it is disabled"#,
-    );
-}
-
-#[test]
-fn obscura_fails_to_select_from_a_hidden_select() {
-    obscura_scenario_fails(
-        "select-hidden",
-        r#"cannot select from <select id="hidden-select" class="gone">: it is not displayed"#,
-    );
-}
-
-#[test]
-fn obscura_fails_to_attach_a_file_to_a_text_field() {
-    obscura_scenario_fails("not-a-file", "Node is not a file input element");
 }
