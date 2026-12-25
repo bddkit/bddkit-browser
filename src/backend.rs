@@ -64,8 +64,8 @@ pub enum Backend {
     Cdp(Box<Cdp>),
 }
 
-/// What a step on a CDP session is told.
-const NOT_READY: &str = "browser steps are not ready for protocol cdp: this build of the plugin opens and resets an obscura session but cannot drive its page yet";
+/// What an operation a CDP session cannot do yet is told.
+const NOT_READY: &str = "not supported on obscura yet";
 
 /// A `WebDriver` classic session, and BiDi for its events when the driver
 /// offers it.
@@ -151,7 +151,9 @@ impl Backend {
                 "the session has no usable BiDi channel (the driver returned no webSocketUrl, or advertised one at wss://, which this version cannot connect to); the console and network steps need Chrome/Edge 116+, Firefox 129+, or a Grid that passes BiDi through over ws://"
                     .to_string(),
             )),
-            Self::WebDriver(_) | Self::Cdp(_) => Ok(()),
+            Self::WebDriver(_) => Ok(()),
+            // The buffers fill, but nothing shows them yet.
+            Self::Cdp(_) => Err(Error::Failed(NOT_READY.to_string())),
         }
     }
 
@@ -172,14 +174,8 @@ impl Backend {
         }
     }
 
-    /// Why no step can run on this session, when none can. The console and
-    /// network steps only read the buffers, so refusing the page operations
-    /// alone would let "no console errors" pass on a page nobody read.
-    pub fn steps_refusal(&self) -> Option<&'static str> {
-        match self {
-            Self::WebDriver(_) => None,
-            Self::Cdp(_) => Some(NOT_READY),
-        }
+    pub fn is_cdp(&self) -> bool {
+        matches!(self, Self::Cdp(_))
     }
 
     /// For the trace: the session and the browser behind it.
@@ -259,7 +255,7 @@ impl Backend {
                     .map_err(|e| format!("clearing web storage: {e}"))?;
                 c.clear_cookies()
                     .map_err(|e| format!("deleting cookies: {e}"))?;
-                c.navigate("about:blank")
+                c.send_to("about:blank")
                     .map_err(|e| format!("leaving the page: {e}"))?;
                 // A reply comes before the events its command caused: one
                 // more round trip, and they are in before the buffers clear.
@@ -269,24 +265,52 @@ impl Backend {
     }
 
     pub fn navigate(&self, url: &str) -> Result<(), Error> {
-        Ok(self.webdriver()?.session.navigate(url)?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.navigate(url)?),
+            Self::Cdp(c) => c.navigate(url).map_err(Error::Failed),
+        }
     }
 
     pub fn refresh(&self) -> Result<(), Error> {
-        Ok(self.webdriver()?.session.refresh()?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.refresh()?),
+            Self::Cdp(c) => c.reload().map_err(Error::Failed),
+        }
     }
 
     pub fn current_url(&self) -> Result<String, Error> {
-        Ok(self.webdriver()?.session.current_url()?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.current_url()?),
+            Self::Cdp(c) => c.current_url().map_err(Error::Failed),
+        }
     }
 
     pub fn title(&self) -> Result<String, Error> {
-        Ok(self.webdriver()?.session.title()?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.title()?),
+            Self::Cdp(c) => c.title().map_err(Error::Failed),
+        }
+    }
+
+    /// The text of the body as rendered; `None` when there is no body.
+    pub fn page_text(&self) -> Result<Option<String>, Error> {
+        match self {
+            Self::WebDriver(w) => {
+                let Some(body) = w.session.find(Strategy::Css, "body")? else {
+                    return Ok(None);
+                };
+                Ok(Some(w.session.text(&body)?))
+            }
+            Self::Cdp(c) => c.page_text().map_err(Error::Failed),
+        }
     }
 
     /// The serialized document. Shadow roots and iframe contents are not in it.
     pub fn source(&self) -> Result<String, Error> {
-        Ok(self.webdriver()?.session.source()?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.source()?),
+            Self::Cdp(c) => c.source().map_err(Error::Failed),
+        }
     }
 
     /// A PNG of the viewport.
