@@ -14,6 +14,7 @@ use super::*;
 
 mod find;
 mod pages;
+mod read;
 
 #[derive(Default)]
 pub struct CdpState {
@@ -33,7 +34,7 @@ pub struct CdpState {
     /// The page: where it is and what it holds.
     pub url: String,
     pub title: String,
-    /// `document.body.innerText`; `None` is a page without a body.
+    /// The text of the body; `None` is a page without a body.
     pub text: Option<String>,
     pub html: String,
     /// The first lookups that find nothing.
@@ -46,6 +47,7 @@ pub struct CdpState {
     pub stale: Option<Stale>,
     /// The attribute the found element has, if any.
     pub attribute: Option<&'static str>,
+    pub found: Found,
     /// `Page.navigate` answers with this as its `errorText`.
     pub error_text: Option<&'static str>,
     /// The documents loaded so far: the page's `loaderId` is `loader-<n>`.
@@ -62,6 +64,15 @@ pub enum Stale {
     Forgotten,
     /// The element is out of the page but the handle still answers.
     Removed,
+}
+
+/// What the found element shows, holds and is.
+#[derive(Default)]
+pub struct Found {
+    pub text: &'static str,
+    pub value: &'static str,
+    pub displayed: bool,
+    pub selected: bool,
 }
 
 type Cdp = Arc<Mutex<CdpState>>;
@@ -519,6 +530,14 @@ fn an_unsupported_step_fails_fatal_and_sends_nothing() {
         DUMP_DOM,
         READ_ATTR,
         DUMP_DOM_OF,
+        READ_TEXT,
+        ELEMENT_CONTAINS,
+        ELEMENT_NOT_CONTAINS,
+        VISIBLE,
+        NOT_VISIBLE,
+        FIELD_CONTAINS,
+        CHECKED,
+        UNCHECKED,
     ];
     for index in (0..count).filter(|i| !supported.contains(i)) {
         let r = dispatch(handle, index, &["1", "2", "3"], Some("doc"), dir.path());

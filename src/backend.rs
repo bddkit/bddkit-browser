@@ -367,7 +367,10 @@ impl Backend {
 
     /// The text as rendered.
     pub fn text(&self, element: &Element) -> Result<String, Error> {
-        Ok(self.webdriver()?.session.text(element)?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.text(element)?),
+            Self::Cdp(c) => c.text(element),
+        }
     }
 
     pub fn attribute(&self, element: &Element, name: &str) -> Result<Option<String>, Error> {
@@ -378,7 +381,10 @@ impl Backend {
     }
 
     pub fn property(&self, element: &Element, name: &str) -> Result<Value, Error> {
-        Ok(self.webdriver()?.session.property(element, name)?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.property(element, name)?),
+            Self::Cdp(c) => c.property(element, name),
+        }
     }
 
     pub fn outer_html(&self, element: &Element) -> Result<String, Error> {
@@ -389,10 +395,16 @@ impl Backend {
     }
 
     pub fn displayed(&self, element: &Element) -> Result<bool, Error> {
-        Ok(self.webdriver()?.session.displayed(element)?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.displayed(element)?),
+            Self::Cdp(c) => c.displayed(element),
+        }
     }
 
     pub fn selected(&self, element: &Element) -> Result<bool, Error> {
-        Ok(self.webdriver()?.session.selected(element)?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.selected(element)?),
+            Self::Cdp(c) => c.selected(element),
+        }
     }
 }

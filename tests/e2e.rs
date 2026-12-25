@@ -601,3 +601,107 @@ fn the_lookup_table_passes_on_obscura() {
     lookup_table_passes(&bin, &dir);
     assert_lookups_are_quick(&dir.join("report.json"));
 }
+
+#[test]
+fn reading_elements_passes_on_chrome() {
+    let bin = require_stand!();
+    let site = start_site();
+    let dir = project("read-chrome", &site, &negatives(), &["read.feature"]);
+    let (code, output) = bddkit(&bin, &dir, &["run"]);
+    assert_eq!(code, Some(0), "{output}");
+}
+
+#[test]
+fn reading_elements_passes_on_obscura() {
+    let Some((bin, url)) = obscura_stand() else {
+        return;
+    };
+    let site = start_site();
+    let dir = project_obscura("read-obscura", &site, &url, "read.feature");
+    let (code, output) = bddkit(&bin, &dir, &["run", "--cucumber-json", "report.json"]);
+    assert_eq!(code, Some(0), "{output}");
+    assert_page_text_is_quick(&dir.join("report.json"));
+}
+
+/// The text of a page of about 7,000 elements takes under 2 s.
+fn assert_page_text_is_quick(report: &Path) {
+    let report = std::fs::read(report).expect("the report");
+    let report: serde_json::Value = serde_json::from_slice(&report).expect("JSON");
+    let step = report
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|feature| feature["elements"].as_array().into_iter().flatten())
+        .flat_map(|scenario| scenario["steps"].as_array().into_iter().flatten())
+        .find(|step| {
+            step["name"]
+                .as_str()
+                .is_some_and(|name| name.contains("\"row 1000\""))
+        })
+        .expect("the step of the large page in the report");
+    let took = Duration::from_nanos(step["result"]["duration"].as_u64().expect("a duration"));
+    eprintln!("text of the large page: {took:?}");
+    assert!(took < Duration::from_secs(2), "{took:?}");
+}
+
+#[test]
+fn obscura_fails_on_transformed_text_that_is_on_the_page() {
+    obscura_scenario_fails("transformed", r#"the page contains "SIGN IN""#);
+}
+
+#[test]
+fn obscura_fails_to_read_the_text_of_a_missing_element() {
+    obscura_scenario_fails("step12", r##"no element "#nope" found within 1s"##);
+}
+
+#[test]
+fn obscura_fails_on_text_an_element_does_not_show() {
+    obscura_scenario_fails(
+        "step19",
+        r##"element "#secret" does not contain "SECRET": its text is """##,
+    );
+}
+
+#[test]
+fn obscura_fails_on_text_an_element_shows() {
+    obscura_scenario_fails(
+        "step20",
+        r##"element "#upper" contains "SIGN IN": its text is "SIGN IN as Guest""##,
+    );
+}
+
+#[test]
+fn obscura_fails_on_a_hidden_element_that_should_be_visible() {
+    obscura_scenario_fails("step21", r##"element "#collapsed" is not visible"##);
+}
+
+#[test]
+fn obscura_fails_on_a_visible_element_that_should_not_be() {
+    obscura_scenario_fails("step22", r##"element "#beside-image" is visible"##);
+}
+
+#[test]
+fn obscura_fails_on_the_wrong_field_value() {
+    obscura_scenario_fails(
+        "step23",
+        r#"field "Name" holds "typed by the page", expected "from the attribute""#,
+    );
+}
+
+#[test]
+fn obscura_fails_on_an_unticked_checkbox() {
+    obscura_scenario_fails("step24", r#"field "Terms" is unchecked"#);
+}
+
+#[test]
+fn obscura_fails_on_a_ticked_checkbox() {
+    obscura_scenario_fails("step25", r#"field "News" is checked"#);
+}
+
+#[test]
+fn obscura_fails_on_the_shadow_text_of_a_hidden_host() {
+    obscura_scenario_fails(
+        "shadow-gone",
+        r##"element "#shadow-gone" does not contain "SECRET": its text is """##,
+    );
+}

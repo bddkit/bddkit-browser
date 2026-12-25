@@ -1,4 +1,4 @@
-//! Step 13 and 33: what is said to the browser about an element, and how its
+//! Steps 13 and 33, and a stale handle for any step: what is said to the browser about an element, and how its
 //! refusals read. The stub runs no JavaScript, so which element an expression
 //! finds is `tests/features/lookup.feature`'s to prove, on a real engine.
 
@@ -130,6 +130,14 @@ fn a_stale_element_names_what_was_being_done() {
                 "reading the attribute \"href\"",
             ),
             (DUMP_DOM_OF, &["a"], "reading the DOM of the element"),
+            (READ_TEXT, &["a", "out"], "reading the text"),
+            (VISIBLE, &["a"], "checking that the element is visible"),
+            (
+                FIELD_CONTAINS,
+                &["a", "x"],
+                "reading the property \"value\"",
+            ),
+            (CHECKED, &["a"], "checking that the element is selected"),
         ] {
             let state = CdpState {
                 stale: Some(stale),

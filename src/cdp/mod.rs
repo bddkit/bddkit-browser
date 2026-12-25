@@ -214,16 +214,6 @@ impl Cdp {
         self.evaluate_text("document.title")
     }
 
-    /// The text of the body as rendered; `None` when there is no body.
-    pub fn page_text(&self) -> Result<Option<String>, String> {
-        let text = self.evaluate("document.body ? document.body.innerText : null")?;
-        match text {
-            Value::Null => Ok(None),
-            Value::String(text) => Ok(Some(text)),
-            other => Err(format!("Runtime.evaluate: innerText is {other}")),
-        }
-    }
-
     /// The serialized document, doctype included.
     pub fn source(&self) -> Result<String, String> {
         let document = self.call("DOM.getDocument", &json!({"depth": 0}))?;

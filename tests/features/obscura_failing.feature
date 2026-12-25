@@ -53,3 +53,53 @@ Feature: failures on purpose, one scenario for each step that can fail on Obscur
   Scenario: the dump of an element that is not there
     Given I am on "/login"
     Then I dump the DOM of "#nope"
+
+  @transformed
+  Scenario: transformed text that is on the page
+    Given I am on "/read"
+    Then the page should not contain "SIGN IN"
+
+  @step12
+  Scenario: the text of an element that is not there
+    Given I am on "/read"
+    When I read the "#nope" element text as "x"
+
+  @step19
+  Scenario: text of an element that is not displayed
+    Given I am on "/read"
+    Then the "#secret" element should contain "SECRET"
+
+  @step20
+  Scenario: transformed text that is in the element
+    Given I am on "/read"
+    Then the "#upper" element should not contain "SIGN IN"
+
+  @step21
+  Scenario: the content of a collapsed panel
+    Given I am on "/read"
+    Then the "#collapsed" element should be visible
+
+  @step22
+  Scenario: a link beside an image
+    Given I am on "/read"
+    Then the "#beside-image" element should not be visible
+
+  @step23
+  Scenario: the value in the attribute only
+    Given I am on "/read"
+    Then the "Name" field should contain "from the attribute"
+
+  @step24
+  Scenario: a checkbox unticked by the page
+    Given I am on "/read"
+    Then the "Terms" checkbox should be checked
+
+  @step25
+  Scenario: a checkbox ticked by the page
+    Given I am on "/read"
+    Then the "News" checkbox should be unchecked
+
+  @shadow-gone
+  Scenario: the shadow tree of a host that is not displayed
+    Given I am on "/read?gone"
+    Then the "#shadow-gone" element should contain "SECRET"
