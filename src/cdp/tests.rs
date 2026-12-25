@@ -11,9 +11,10 @@ use tungstenite::Message;
 use url::Url;
 
 use super::connection::Connection;
-use crate::backend::Backend;
+use crate::backend::{Backend, Element, Error, Strategy};
 use crate::buffers::Buffers;
 use crate::config::InstanceConfig;
+use crate::find;
 use crate::instance::Instance;
 use crate::steps;
 
@@ -410,4 +411,64 @@ fn a_large_document_does_not_close_the_socket() {
     });
     let html = instance.backend.source().expect("the document");
     assert_eq!(html.len(), 17 << 20);
+}
+
+/// An instance whose lookups find nothing, and which refuses every CSS
+/// selector as Obscura refuses bare words.
+fn refusing_css() -> Instance {
+    instance(|request| {
+        let id = &request["id"];
+        Some(vec![match request["method"].as_str() {
+            Some("Runtime.evaluate") => json!({"id": id, "result": {"result": {
+                "type": "object", "subtype": "null", "value": null}}}),
+            Some("DOM.getDocument") => json!({"id": id, "result": {"root": {"nodeId": 0}}}),
+            Some("DOM.querySelector") => json!({"id": id, "error": {"code": -32601,
+                "message": "Failed to parse selector 'Pay now!': ParseError"}}),
+            _ => return None,
+        }])
+    })
+}
+
+/// The named lookups end in the text as a CSS selector: not being one is not
+/// an error there, while a selector the tester wrote is theirs to fix. The
+/// steps that use a named lookup are not open on CDP yet.
+#[test]
+fn a_named_lookup_forgives_a_css_refusal_and_a_selector_does_not() {
+    let instance = refusing_css();
+    let started = Instant::now();
+    let wait = Duration::from_millis(250);
+    let found = find::wait_for(&instance.backend, &find::button("Pay now!"), wait);
+    assert!(matches!(found, Ok(None)), "{found:?}");
+    assert!(started.elapsed() >= wait);
+    let found = find::wait_for(&instance.backend, &find::selector("Pay now!"), wait);
+    assert!(
+        matches!(&found, Err(Error::InvalidSelector(m)) if m.contains("Failed to parse selector")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_lookup_in_an_element_runs_on_its_handle() {
+    let instance = instance(|request| {
+        (request["method"] == "Runtime.callFunctionOn").then(|| {
+            let params = &request["params"];
+            assert_eq!(params["objectGroup"], "bddkit", "{params}");
+            let result = match params["objectId"].as_str() {
+                Some("select-1") => json!({"type": "object", "subtype": "node",
+                    "objectId": params["arguments"][0]["value"]}),
+                _ => json!({"type": "string", "value": "stale"}),
+            };
+            vec![json!({"id": request["id"], "result": {"result": result}})]
+        })
+    });
+    let within = |id: &str| {
+        let element = Element { id: id.into() };
+        instance
+            .backend
+            .find_in(&element, Strategy::XPath, ".//option")
+    };
+    let found = within("select-1").expect("a reply").expect("an option");
+    assert_eq!(found.id, ".//option");
+    let error = within("select-2").expect_err("stale").to_string();
+    assert!(error.contains("stale element"), "{error}");
 }

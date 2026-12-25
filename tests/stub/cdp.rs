@@ -12,6 +12,7 @@ use axum::response::{IntoResponse, Response};
 
 use super::*;
 
+mod find;
 mod pages;
 
 #[derive(Default)]
@@ -35,6 +36,16 @@ pub struct CdpState {
     /// `document.body.innerText`; `None` is a page without a body.
     pub text: Option<String>,
     pub html: String,
+    /// The first lookups that find nothing.
+    pub absent: usize,
+    /// The evaluator refuses the expression.
+    pub bad_xpath: bool,
+    /// `querySelector` finds nothing and `DOM.querySelector` refuses.
+    pub bad_css: bool,
+    /// The found element is gone by the time it is used.
+    pub stale: Option<Stale>,
+    /// The attribute the found element has, if any.
+    pub attribute: Option<&'static str>,
     /// `Page.navigate` answers with this as its `errorText`.
     pub error_text: Option<&'static str>,
     /// The documents loaded so far: the page's `loaderId` is `loader-<n>`.
@@ -43,6 +54,14 @@ pub struct CdpState {
     /// Connections whose socket has ended.
     pub closed: usize,
     host: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stale {
+    /// The handle's id means nothing any more, as after a navigation.
+    Forgotten,
+    /// The element is out of the page but the handle still answers.
+    Removed,
 }
 
 type Cdp = Arc<Mutex<CdpState>>;
@@ -159,8 +178,8 @@ async fn connection(mut socket: WebSocket, state: Cdp) {
             break;
         }
         // A refused command changes nothing on the page.
-        let (result, before, after) = if fail {
-            (Value::Null, Vec::new(), Vec::new())
+        let (result, before, after, refusal) = if fail {
+            (Value::Null, Vec::new(), Vec::new(), None)
         } else {
             pages::answer(
                 &mut state.lock().expect("state"),
@@ -175,8 +194,9 @@ async fn connection(mut socket: WebSocket, state: Cdp) {
         } else {
             result
         };
-        let mut reply = if fail {
-            json!({"id": request["id"], "error": {"code": -32000, "message": "stub says no"}})
+        let refusal = refusal.or(fail.then_some("stub says no"));
+        let mut reply = if let Some(message) = refusal {
+            json!({"id": request["id"], "error": {"code": -32000, "message": message}})
         } else {
             json!({"id": request["id"], "result": result})
         };
@@ -375,6 +395,7 @@ fn reset_clears_storage_then_cookies_then_leaves_the_page() {
     assert_eq!(
         stub.methods(),
         [
+            "Runtime.releaseObjectGroup",
             "Runtime.evaluate",
             "Network.clearBrowserCookies",
             "Page.navigate",
@@ -496,6 +517,8 @@ fn an_unsupported_step_fails_fatal_and_sends_nothing() {
         PAGE_CONTAINS,
         PAGE_NOT_CONTAINS,
         DUMP_DOM,
+        READ_ATTR,
+        DUMP_DOM_OF,
     ];
     for index in (0..count).filter(|i| !supported.contains(i)) {
         let r = dispatch(handle, index, &["1", "2", "3"], Some("doc"), dir.path());

@@ -8,6 +8,7 @@
 )]
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::Mutex;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -132,6 +133,21 @@ async fn read_order(State(app): State<Shared>, Path(id): Path<String>) -> Respon
     }
 }
 
+/// The page of the lookup tests, its 1,000 rows written here.
+async fn xpath() -> Html<String> {
+    let rows = (1..=1000).fold(String::new(), |mut rows, n| {
+        // Writing to a `String` cannot fail.
+        let _ = writeln!(
+            rows,
+            "<tr data-n=\"{n}\"><td><a href=\"#\" title=\"t{n}\" data-id=\"a{n}\">row {n}</a></td>\
+                 <td><button data-id=\"edit{n}\">Edit {n}</button></td>\
+                 <td><input name=\"n{n}\" data-id=\"n{n}\"></td></tr>"
+        );
+        rows
+    });
+    Html(include_str!("static/xpath.html").replace("{{rows}}", &rows))
+}
+
 async fn profile_page() -> Html<&'static str> {
     Html(page("profile"))
 }
@@ -192,6 +208,7 @@ fn router() -> Router {
         .route("/api/orders/{id}", get(read_order))
         .route("/profile", get(profile_page).post(save_profile))
         .route("/broken", get(broken))
+        .route("/xpath", get(xpath))
         .route("/live", get(live))
         .route("/ws", get(ws))
         .with_state(Arc::new(App::default()))

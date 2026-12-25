@@ -33,6 +33,39 @@ fn value(value: Option<&str>) -> Value {
     )
 }
 
+/// What a step looks an element up with, rather than a question about the page.
+fn is_lookup(params: &Value) -> bool {
+    let expression = params["expression"].as_str().unwrap_or("");
+    expression.starts_with("((x, find) => find(x, document))(")
+        || expression.starts_with("document.querySelector(")
+}
+
+/// The answer to a lookup: a handle, nothing, or the evaluator's refusal.
+fn lookup(st: &mut CdpState) -> Value {
+    if st.bad_xpath {
+        let thrown = json!({"type": "object", "subtype": "error", "className": "SyntaxError",
+            "description": "SyntaxError: unexpected end in XPath \"//a[\"\n    at <eval-remote>:1:13"});
+        return json!({"result": thrown, "exceptionDetails": {"text": "Uncaught", "exception": thrown}});
+    }
+    if st.absent > 0 || st.bad_css {
+        st.absent = st.absent.saturating_sub(1);
+        return json!({"result": {"type": "object", "subtype": "null", "value": null}});
+    }
+    json!({"result": {"type": "object", "subtype": "node", "objectId": "element-1"}})
+}
+
+/// A function run on an element: whether it is on the page, or the attribute
+/// as `[value]`, `null` when the element has left the page.
+fn call_on(st: &CdpState, params: &Value) -> Value {
+    let removed = st.stale == Some(Stale::Removed);
+    let value = match params.get("arguments") {
+        None => json!(!removed),
+        Some(_) if removed => Value::Null,
+        Some(_) => json!([st.attribute]),
+    };
+    json!({"result": {"type": "object", "value": value}})
+}
+
 /// The result of one command, and the events sent before and after it.
 pub(super) fn answer(
     st: &mut CdpState,
@@ -40,7 +73,14 @@ pub(super) fn answer(
     params: &Value,
     targets: usize,
     contexts: &mut usize,
-) -> (Value, Vec<Value>, Vec<Value>) {
+) -> (Value, Vec<Value>, Vec<Value>, Option<&'static str>) {
+    let mut refusal = None;
+    if st.stale == Some(Stale::Forgotten)
+        && matches!(method, "Runtime.callFunctionOn" | "DOM.getOuterHTML")
+    {
+        let gone = Some("Could not find object with given id");
+        return (Value::Null, Vec::new(), Vec::new(), gone);
+    }
     let mut before = Vec::new();
     let mut after = Vec::new();
     let result = match method {
@@ -82,6 +122,7 @@ pub(super) fn answer(
             after = new_document(st).1;
             json!({})
         }
+        "Runtime.evaluate" if is_lookup(params) => lookup(st),
         "Runtime.evaluate" => match params["expression"].as_str().unwrap_or("") {
             "location.href" => value(Some(&st.url)),
             "document.title" => value(Some(&st.title)),
@@ -90,10 +131,17 @@ pub(super) fn answer(
         },
         // Obscura numbers the document's node 0.
         "DOM.getDocument" => json!({"root": {"nodeId": 0, "nodeName": "#document"}}),
+        "Runtime.callFunctionOn" => call_on(st, params),
         "DOM.getOuterHTML" => json!({"outerHTML": st.html}),
+        // Obscura answers node 0 for a selector that matches nothing.
+        "DOM.querySelector" if st.bad_css => {
+            refusal = Some("Failed to parse selector 'a[': ParseError");
+            json!({})
+        }
+        "DOM.querySelector" => json!({"nodeId": 0}),
         _ => json!({}),
     };
-    (result, before, after)
+    (result, before, after, refusal)
 }
 
 /// The events of the page's session, unless they name one themselves.
@@ -107,7 +155,7 @@ pub(super) fn stamp(events: Vec<Value>, session: Option<&str>) -> impl Iterator<
 }
 
 /// An instance on a fresh stub, its opening calls forgotten.
-fn open(state: CdpState, extra: Value) -> (CdpStub, u64, tempfile::TempDir) {
+pub(super) fn open(state: CdpState, extra: Value) -> (CdpStub, u64, tempfile::TempDir) {
     let stub = start_cdp(state);
     let handle = init_cdp(&stub.ws(), extra);
     stub.state.lock().expect("state").calls.clear();
@@ -123,7 +171,7 @@ fn page(url: &str) -> CdpState {
     }
 }
 
-fn error_of(r: &Value) -> &str {
+pub(super) fn error_of(r: &Value) -> &str {
     r["error"].as_str().expect("error")
 }
 
