@@ -158,13 +158,18 @@ async fn connection(mut socket: WebSocket, state: Cdp) {
         if drop_it {
             break;
         }
-        let (result, before, after) = pages::answer(
-            &mut state.lock().expect("state"),
-            &method,
-            &params,
-            targets,
-            &mut contexts,
-        );
+        // A refused command changes nothing on the page.
+        let (result, before, after) = if fail {
+            (Value::Null, Vec::new(), Vec::new())
+        } else {
+            pages::answer(
+                &mut state.lock().expect("state"),
+                &method,
+                &params,
+                targets,
+                &mut contexts,
+            )
+        };
         let result = if method == "Browser.getVersion" && empty_product {
             json!({"product": ""})
         } else {
@@ -178,14 +183,9 @@ async fn connection(mut socket: WebSocket, state: Cdp) {
         if let Some(session) = &session {
             reply["sessionId"] = json!(session);
         }
-        let out = if fail {
-            vec![reply]
-        } else {
-            pages::stamp(before, session.as_deref())
-                .chain([reply])
-                .chain(pages::stamp(after, session.as_deref()))
-                .collect()
-        };
+        let out = pages::stamp(before, session.as_deref())
+            .chain([reply])
+            .chain(pages::stamp(after, session.as_deref()));
         for message in out {
             let _ = socket.send(Message::Text(message.to_string().into())).await;
         }
