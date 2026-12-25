@@ -1,4 +1,4 @@
-//! The demo site: what `examples/features` drive and what `tests/e2e.rs`
+//! The demo site: what `examples/features` drive and what `tests/e2e/`
 //! runs against. Plain HTML and vanilla JavaScript served by axum, with a
 //! small JSON API and a WebSocket echo — enough surface for every step.
 
