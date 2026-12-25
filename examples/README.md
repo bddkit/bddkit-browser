@@ -4,7 +4,7 @@ One demo site, four commands, run from the repository root. `bddkit` resolves `p
 
 ```bash
 bddkit plugin install api            # the HTTP steps of order.feature: the host has none built in
-docker compose up -d                 # selenium/standalone-chrome on :4444, host network
+docker compose up -d chrome          # selenium/standalone-chrome on :4444, host network
 cargo run --example site             # the demo site on :3000
 bddkit run --config examples/browser.yaml
 ```

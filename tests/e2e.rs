@@ -5,6 +5,9 @@
 //! `bddkit` and the browser are external, so every test skips itself —
 //! printing why — when either is missing. `examples/features` is what runs
 //! here: the example and the proof are one thing.
+//!
+//! The `obscura` tests are opt-in: they run against the Obscura at
+//! `BDDKIT_OBSCURA_URL` and skip when it is not set.
 
 #![allow(
     clippy::expect_used,
@@ -16,6 +19,7 @@
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
 fn browser_url() -> String {
     std::env::var("BDDKIT_BROWSER_URL").unwrap_or_else(|_| "http://localhost:4444".to_string())
@@ -74,7 +78,7 @@ macro_rules! require_stand {
             }
             (_, false) => {
                 skip(&format!(
-                    "no WebDriver at {} — `docker compose up -d` or set BDDKIT_BROWSER_URL",
+                    "no WebDriver at {} — `docker compose up -d chrome` or set BDDKIT_BROWSER_URL",
                     browser_url()
                 ));
                 return;
@@ -334,5 +338,170 @@ fn the_examples_pass_on_a_managed_firefox() {
         "managed firefox failed:\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// The `bddkit` binary and the Obscura to run against. `None` is a skip: the
+/// variable is the opt-in, so without it there is nothing to fail, in CI too.
+/// With it a stand that does not answer is a missing one. The image has no
+/// shell or `curl` for a compose healthcheck, so the wait is here.
+fn obscura_stand() -> Option<(PathBuf, String)> {
+    let Some(url) = std::env::var("BDDKIT_OBSCURA_URL")
+        .ok()
+        .filter(|url| !url.is_empty())
+    else {
+        eprintln!(
+            "SKIP: set BDDKIT_OBSCURA_URL=http://127.0.0.1:9222 to run the Obscura suite (`docker compose up -d obscura`)"
+        );
+        return None;
+    };
+    let Some(bin) = bddkit_bin() else {
+        skip("no bddkit binary — set BDDKIT_BIN, put bddkit on PATH, or build ../bddkit");
+        return None;
+    };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    // Each try has its own limit: an endpoint that accepts and never answers
+    // would otherwise outlast the deadline.
+    let answers = || {
+        ureq::get(format!("{url}/json/version"))
+            .config()
+            .timeout_global(Some(Duration::from_secs(2)))
+            .build()
+            .call()
+            .is_ok()
+    };
+    while !answers() {
+        if Instant::now() > deadline {
+            skip(&format!("no Obscura at {url}"));
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    Some((bin, url))
+}
+
+/// A throwaway project on the Obscura at `url`, with only the DOM dumped on a
+/// failed step: a screenshot is not there yet.
+fn project_obscura(name: &str, site: &Site, url: &str, file: &str) -> PathBuf {
+    let dir = setup_project(name, &negatives(), &[file]);
+    let site_url = format!("http://localhost:{}", site.port);
+    let browser_block = format!(
+        "  browser:\n    obscura:\n      browser: obscura\n      url: {url}\n      base_url: {site_url}\n      on_failure: dom\n"
+    );
+    write_config(&dir, &site_url, &browser_block);
+    dir
+}
+
+/// `bddkit <command>` in `dir`, its artifacts under `dir/artifacts`.
+fn bddkit(bin: &Path, dir: &Path, args: &[&str]) -> (Option<i32>, String) {
+    let out = Command::new(bin)
+        .args(args)
+        .args(["--config", "cfg.yaml"])
+        .env("BDDKIT_ARTIFACTS_DIR", dir.join("artifacts"))
+        .current_dir(dir)
+        .output()
+        .expect("bddkit");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.code(), text)
+}
+
+/// The first file called `name` anywhere under `dir`.
+fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
+    std::fs::read_dir(dir).ok()?.flatten().find_map(|entry| {
+        let path = entry.path();
+        if path.is_dir() {
+            find_file(&path, name)
+        } else {
+            (entry.file_name() == name).then_some(path)
+        }
+    })
+}
+
+#[test]
+fn the_obscura_page_steps_pass_against_the_demo_site() {
+    let Some((bin, url)) = obscura_stand() else {
+        return;
+    };
+    let site = start_site();
+    let dir = project_obscura("obscura-pages", &site, &url, "obscura_pages.feature");
+    let (code, output) = bddkit(&bin, &dir, &["run"]);
+    assert_eq!(code, Some(0), "{output}");
+    let dom = find_file(&dir.join("artifacts"), "dom-1.html")
+        .unwrap_or_else(|| panic!("no DOM dump: {output}"));
+    let html = std::fs::read_to_string(dom).expect("the dump");
+    assert!(html.contains("<h1>Sign in</h1>"), "{html}");
+}
+
+/// Runs the one scenario of `obscura_failing.feature` tagged `tag` and checks
+/// that it failed for `error`, in which `{site}` is the demo site's URL, and
+/// left a DOM dump behind.
+fn obscura_scenario_fails(tag: &str, error: &str) -> Option<String> {
+    let (bin, url) = obscura_stand()?;
+    let site = start_site();
+    let dir = project_obscura(tag, &site, &url, "obscura_failing.feature");
+    let (code, output) = bddkit(&bin, &dir, &["run", "--tag", tag]);
+    assert_eq!(code, Some(1), "{output}");
+    let error = error.replace("{site}", &format!("http://localhost:{}", site.port));
+    assert!(output.contains(&error), "no {error:?} in:\n{output}");
+    assert!(
+        find_file(&dir.join("artifacts"), "dom-1.html").is_some(),
+        "no DOM dump: {output}"
+    );
+    Some(output)
+}
+
+#[test]
+fn obscura_fails_to_open_an_address_nothing_listens_on() {
+    let Some(output) =
+        obscura_scenario_fails("step0", "cannot open http://127.0.0.1:1/: Page.navigate: ")
+    else {
+        return;
+    };
+    // Not some other refusal, such as a block on private addresses.
+    assert!(output.contains("Connection refused"), "{output}");
+}
+
+#[test]
+fn obscura_fails_on_the_wrong_url() {
+    obscura_scenario_fails(
+        "step15",
+        r#"the browser is on {site}/login, expected "/elsewhere""#,
+    );
+}
+
+#[test]
+fn obscura_fails_on_the_wrong_title() {
+    obscura_scenario_fails(
+        "step16",
+        r#"the title is "Sign in — bddkit demo", expected "Sign out""#,
+    );
+}
+
+#[test]
+fn obscura_fails_on_text_that_is_not_on_the_page() {
+    obscura_scenario_fails("step17", r#"the page does not contain "No such words""#);
+}
+
+#[test]
+fn obscura_fails_on_text_that_is_on_the_page() {
+    obscura_scenario_fails("step18", r#"the page contains "Sign in""#);
+}
+
+#[test]
+fn doctor_live_probes_obscura() {
+    let Some((bin, url)) = obscura_stand() else {
+        return;
+    };
+    let site = start_site();
+    let dir = project_obscura("obscura-doctor", &site, &url, "obscura_pages.feature");
+    let (code, output) = bddkit(&bin, &dir, &["doctor", "--live"]);
+    assert_eq!(code, Some(0), "{output}");
+    assert!(
+        output.contains("browser obscura") && output.contains("probed clean"),
+        "{output}"
     );
 }

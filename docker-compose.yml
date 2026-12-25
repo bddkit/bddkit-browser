@@ -14,3 +14,12 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
+  # `browser: obscura`, a CDP endpoint on loopback, so no token. Not 0.2.5,
+  # which sends `load` without waiting for the page. The image is distroless,
+  # with no shell or `curl`, so there is no healthcheck: the e2e suite waits
+  # for the port itself.
+  obscura:
+    image: h4ckf0r0day/obscura:0.2.9
+    network_mode: host
+    command: serve --host 127.0.0.1 --port 9222 --allow-private-network

@@ -168,6 +168,24 @@ fn a_refused_navigation_fails_with_the_url_and_the_reason_in_both_forms() {
     }
 }
 
+/// Obscura 0.2.9 stays on the page it was on, and the failure dump says so.
+#[test]
+fn a_refused_navigation_leaves_the_page_where_it_was() {
+    let _guard = serial();
+    let state = CdpState {
+        fail: vec!["Page.navigate"],
+        ..page("http://app.test/login")
+    };
+    let (_stub, handle, dir) = open(state, json!({"on_failure": "none"}));
+    let r = dispatch(handle, AM_ON, &["/elsewhere"], None, dir.path());
+    assert_eq!(r["status"], "fatal", "{r}");
+    assert_eq!(
+        r["diagnostics"][0]["content"],
+        "http://app.test/login\nSign in"
+    );
+    drop_instance(handle);
+}
+
 #[test]
 fn i_reload_the_page_reads_the_loader_and_then_reloads() {
     let _guard = serial();
