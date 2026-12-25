@@ -14,6 +14,7 @@ mod managed;
 mod note;
 mod reply;
 mod sigv4;
+mod socket;
 mod steps;
 mod video;
 mod webdriver;

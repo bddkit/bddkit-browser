@@ -10,12 +10,12 @@ use serde_json::{Value, json};
 use tungstenite::Message;
 use url::Url;
 
-use super::connection::Connection;
 use crate::backend::{Backend, Element, Error, Strategy};
 use crate::buffers::Buffers;
 use crate::config::InstanceConfig;
 use crate::find;
 use crate::instance::Instance;
+use crate::socket::{Connection, Protocol};
 use crate::steps;
 
 /// A server for one socket. `answer` gets each request and returns what to
@@ -50,8 +50,15 @@ fn server(answer: impl Fn(&Value) -> Vec<Value> + Send + 'static) -> Url {
 
 fn connect(url: &Url, deadline: Duration) -> (Connection, Arc<Mutex<Buffers>>) {
     let buffers = Arc::default();
-    let connection =
-        Connection::open(url, None, Arc::clone(&buffers), false, deadline).expect("open");
+    let connection = Connection::open(
+        Protocol::Cdp,
+        url,
+        None,
+        Arc::clone(&buffers),
+        false,
+        deadline,
+    )
+    .expect("open");
     (connection, buffers)
 }
 
@@ -255,7 +262,7 @@ fn an_endpoint_that_never_answers_the_handshake_is_reported_as_a_timeout() {
     let url = Url::parse(&url).expect("url");
     let started = Instant::now();
     let deadline = Duration::from_millis(200);
-    let outcome = Connection::open(&url, None, Arc::default(), false, deadline);
+    let outcome = Connection::open(Protocol::Cdp, &url, None, Arc::default(), false, deadline);
     let error = outcome.map(drop).expect_err("silent");
     assert!(error.contains("no answer to the handshake"), "{error}");
     assert!(started.elapsed() < Duration::from_secs(5));

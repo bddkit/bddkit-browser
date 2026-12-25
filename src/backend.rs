@@ -60,7 +60,7 @@ impl From<webdriver::Error> for Error {
 }
 
 pub enum Backend {
-    WebDriver(WebDriver),
+    WebDriver(Box<WebDriver>),
     Cdp(Box<Cdp>),
 }
 
@@ -100,11 +100,11 @@ impl Backend {
     pub fn open_webdriver(url: &Url, capabilities: &Value, debug: bool) -> Result<Self, Error> {
         let driver = Arc::new(Driver::new(url.clone(), debug));
         let (session, info) = driver.new_session(capabilities)?;
-        Ok(Self::WebDriver(WebDriver {
+        Ok(Self::WebDriver(Box::new(WebDriver {
             session,
             info,
             bidi: None,
-        }))
+        })))
     }
 
     /// Starts filling `buffers` with the page's console and network events.
@@ -200,7 +200,12 @@ impl Backend {
 
     pub fn set_debug(&self, on: bool) {
         match self {
-            Self::WebDriver(w) => w.session.driver.set_debug(on),
+            Self::WebDriver(w) => {
+                w.session.driver.set_debug(on);
+                if let Some(bidi) = &w.bidi {
+                    bidi.set_debug(on);
+                }
+            }
             Self::Cdp(c) => c.set_debug(on),
         }
     }

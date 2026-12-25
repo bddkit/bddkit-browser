@@ -2,7 +2,6 @@
 //! one page in it, per instance.
 
 mod click;
-mod connection;
 mod elements;
 mod events;
 mod fill;
@@ -18,7 +17,7 @@ use tungstenite::http::HeaderValue;
 use url::Url;
 
 use crate::buffers::Buffers;
-use connection::{CONNECT_TIMEOUT, Connection, Load};
+use crate::socket::{CONNECT_TIMEOUT, Connection, Load, Protocol};
 
 /// How long one command may take, as long as a `WebDriver` command may.
 const CALL_TIMEOUT: Duration = Duration::from_mins(2);
@@ -134,6 +133,7 @@ impl Cdp {
                 // Named here: `/json/version` may point somewhere else than
                 // the URL the caller reports.
                 Connection::open(
+                    Protocol::Cdp,
                     &ws,
                     authorization.as_ref(),
                     Arc::clone(buffers),

@@ -1,12 +1,12 @@
-//! The CDP socket: one WebSocket per instance, a reader thread that routes
-//! replies to the waiting calls by `id` and folds the events into the
-//! instance's buffers.
+//! A protocol socket, for CDP and for WebDriver BiDi alike: one WebSocket, a
+//! reader thread that routes replies to the waiting calls by `id` and folds the
+//! events into the instance's buffers.
 
 use std::collections::HashMap;
 use std::net::{Shutdown, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -28,6 +28,30 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// default limit of a frame, 16 MiB, closes the socket on a large page.
 const MAX_MESSAGE: usize = 256 << 20;
 
+/// Which protocol speaks over the socket: how its events are read, and the name
+/// the trace and the errors give it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Protocol {
+    Cdp,
+    Bidi,
+}
+
+impl Protocol {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Cdp => "cdp",
+            Self::Bidi => "bidi",
+        }
+    }
+
+    fn closed(self) -> &'static str {
+        match self {
+            Self::Cdp => "the CDP socket is closed",
+            Self::Bidi => "the BiDi socket is closed",
+        }
+    }
+}
+
 /// A `load` lifecycle event: which frame, and which of its documents.
 pub struct Load {
     pub frame: String,
@@ -36,14 +60,16 @@ pub struct Load {
 
 /// What the calls and the reader thread share.
 struct Shared {
+    protocol: Protocol,
     /// The calls waiting for a reply, or why none will ever come. One lock for
     /// both: a call cannot register after the reader has gone and then wait
     /// out its whole deadline.
     pending: Mutex<Result<HashMap<u64, mpsc::Sender<Value>>, String>>,
-    /// The session of our own `attachToTarget`. Events of any other are not
-    /// this page's to record: Obscura also attaches one by itself and repeats
-    /// the network events on it.
-    session: OnceLock<String>,
+    /// CDP only: the session of our own `attachToTarget`, replaced with the
+    /// page at a reset. Events of any other are not this page's to record:
+    /// Obscura also attaches one by itself and repeats the network events on
+    /// it.
+    session: Mutex<Option<String>>,
     /// Who waits for the page's `load` events; dropped with the socket.
     loads: Mutex<Option<Sender<Load>>>,
     buffers: Arc<Mutex<Buffers>>,
@@ -88,6 +114,7 @@ fn connect_tcp(url: &Url) -> Result<TcpStream, String> {
 
 impl Connection {
     pub fn open(
+        protocol: Protocol,
         url: &Url,
         authorization: Option<&HeaderValue>,
         buffers: Arc<Mutex<Buffers>>,
@@ -132,7 +159,8 @@ impl Connection {
         shutdown_half.set_read_timeout(None).map_err(io)?;
         let shared = Arc::new(Shared {
             pending: Mutex::new(Ok(HashMap::new())),
-            session: OnceLock::new(),
+            protocol,
+            session: Mutex::new(None),
             loads: Mutex::new(None),
             buffers,
             debug: AtomicBool::new(debug),
@@ -170,7 +198,7 @@ impl Connection {
 
     /// The session whose events fill the buffers.
     pub fn record_session(&self, session: &str) {
-        let _ = self.shared.session.set(session.to_string());
+        *lock(&self.shared.session) = Some(session.to_string());
     }
 
     /// The page's `load` events from now on. Ask before sending the command
@@ -187,33 +215,21 @@ impl Connection {
             .as_ref()
             .err()
             .cloned()
-            .unwrap_or_else(|| "the CDP socket is closed".to_string())
+            .unwrap_or_else(|| self.shared.protocol.closed().to_string())
     }
 
     pub fn set_debug(&self, on: bool) {
         self.shared.debug.store(on, Ordering::Relaxed);
     }
 
-    /// Sends one command and waits for its reply's `result`.
+    /// Sends one CDP command and waits for its reply's `result`.
     pub fn call(
         &self,
         method: &str,
         params: &Value,
         session: Option<&str>,
     ) -> Result<Value, String> {
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let mut request = json!({"id": id, "method": method, "params": params});
-        if let Some(session) = session {
-            request["sessionId"] = json!(session);
-        }
-        let request = request.to_string();
-        let reply = self.exchange(id, &request, &traced(method, id, &request));
-        *lock(&self.last) = Some(Exchange {
-            method: method.to_string(),
-            params: shown(method, params),
-            outcome: reply.clone(),
-        });
-        let mut reply = reply.map_err(|e| format!("{method}: {e}"))?;
+        let mut reply = self.request(method, params, session, self.deadline)?;
         if let Some(error) = reply.get("error") {
             let message = error["message"].as_str().unwrap_or("unknown error");
             return Err(format!("{method}: {message} ({})", error["code"]));
@@ -221,29 +237,60 @@ impl Connection {
         Ok(reply["result"].take())
     }
 
-    fn exchange(&self, id: u64, request: &str, trace: &str) -> Result<Value, String> {
+    /// Sends one command and waits `deadline` for its reply, returned whole:
+    /// what a refusal looks like is the protocol's.
+    pub fn request(
+        &self,
+        method: &str,
+        params: &Value,
+        session: Option<&str>,
+        deadline: Duration,
+    ) -> Result<Value, String> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let mut request = json!({"id": id, "method": method, "params": params});
+        if let Some(session) = session {
+            request["sessionId"] = json!(session);
+        }
+        let request = request.to_string();
+        let reply = self.exchange(id, &request, &traced(method, id, &request), deadline);
+        *lock(&self.last) = Some(Exchange {
+            method: method.to_string(),
+            params: shown(method, params),
+            outcome: reply.clone(),
+        });
+        reply.map_err(|e| format!("{method}: {e}"))
+    }
+
+    fn exchange(
+        &self,
+        id: u64,
+        request: &str,
+        trace: &str,
+        deadline: Duration,
+    ) -> Result<Value, String> {
         let (sender, reply) = mpsc::channel();
         lock(&self.shared.pending)
             .as_mut()
             .map_err(|e| e.clone())?
             .insert(id, sender);
         if self.shared.debug.load(Ordering::Relaxed) {
-            eprintln!("[browser] cdp > {}", truncate(trace));
+            let label = self.shared.protocol.label();
+            eprintln!("[browser] {label} > {}", truncate(trace));
         }
         let sent = lock(&self.writer).send(Message::Text(request.into()));
         if let Err(e) = sent {
             // Half a frame may be on the wire: nothing after it can be read.
-            let reason = format!("the CDP socket is closed: {e}");
+            let reason = format!("{}: {e}", self.shared.protocol.closed());
             fail_all(&self.shared, reason.clone());
             let _ = self.stream.shutdown(Shutdown::Both);
             return Err(reason);
         }
-        reply.recv_timeout(self.deadline).map_err(|e| match e {
+        reply.recv_timeout(deadline).map_err(|e| match e {
             RecvTimeoutError::Timeout => {
                 if let Ok(pending) = lock(&self.shared.pending).as_mut() {
                     pending.remove(&id);
                 }
-                format!("no reply within {:?}", self.deadline)
+                format!("no reply within {deadline:?}")
             }
             // The sender is dropped only when the reader gives up.
             RecvTimeoutError::Disconnected => self.closed_reason(),
@@ -307,15 +354,16 @@ fn read_loop(mut socket: WebSocket<TcpStream>, shared: &Shared) {
         match socket.read() {
             Ok(Message::Text(text)) => {
                 if shared.debug.load(Ordering::Relaxed) {
-                    eprintln!("[browser] cdp < {}", truncate(&text));
+                    let label = shared.protocol.label();
+                    eprintln!("[browser] {label} < {}", truncate(&text));
                 }
                 if let Ok(message) = serde_json::from_str::<Value>(&text) {
                     route(shared, message);
                 }
             }
-            Ok(Message::Close(_)) => break "the CDP socket is closed".to_string(),
+            Ok(Message::Close(_)) => break shared.protocol.closed().to_string(),
             Ok(_) => {}
-            Err(e) => break format!("the CDP socket is closed: {e}"),
+            Err(e) => break format!("{}: {e}", shared.protocol.closed()),
         }
     };
     fail_all(shared, reason);
@@ -323,12 +371,16 @@ fn read_loop(mut socket: WebSocket<TcpStream>, shared: &Shared) {
 
 fn route(shared: &Shared, message: Value) {
     let Some(id) = message["id"].as_u64() else {
+        if shared.protocol == Protocol::Bidi {
+            lock(&shared.buffers).apply(&message);
+            return;
+        }
         // Any session's: a navigation the page made itself may report on the
         // one Obscura attached. The connection has one page, and the waiter
         // checks the frame.
         forward_load(shared, &message);
-        let ours = shared.session.get();
-        if ours.is_some() && message["sessionId"].as_str() == ours.map(String::as_str) {
+        let ours = lock(&shared.session);
+        if ours.is_some() && message["sessionId"].as_str() == ours.as_deref() {
             lock(&shared.buffers).apply_cdp(&message);
         }
         return;
