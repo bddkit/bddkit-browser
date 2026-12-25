@@ -48,7 +48,7 @@ resources:
       # find_timeout_secs: 5             (default; 0 disables the wait)
       # on_failure: screenshot,console   (default: screenshot,console,network; add dom for the page source; "none" writes nothing)
       # note: {text: auto, background: auto, x: 16, y: 16}   (default; `auto` picks a dark or light backing from the page under the note, any CSS colour overrides it)
-      # capabilities: {}                 (raw WebDriver capabilities merged on top of what the plugin builds)
+      # capabilities: {}                 (raw WebDriver capabilities merged on top of what the plugin builds; see Reset)
     firefox:                           # managed mode: no url
       browser: firefox
       base_url: http://localhost:3000
@@ -177,7 +177,11 @@ Steps 26–31 read from the same BiDi buffers the failure dump does (`log.entryA
 
 ## Reset
 
-Between scenarios in the same feature file, the plugin clears `localStorage` and `sessionStorage`, deletes cookies, and navigates to `about:blank` — a login from one scenario never leaks into the next. The ceiling: the cookie clear reaches only cookies visible on the page's current origin, so a cookie set for a *different* domain during the scenario survives the reset.
+Nothing a page stored survives the scenario, on any origin it visited: `localStorage`, `sessionStorage`, IndexedDB, Cache Storage, service workers and cookies all go, and so do the tabs the pages opened. A login from one scenario never leaks into the next. Each scenario runs in a WebDriver BiDi user context of its own, which is thrown away at its end. The window is put in the top left corner of the screen and sized again, and the scenario starts on `about:blank`. This costs about NN ms more per scenario than clearing by hand. The reset needs the BiDi connection: if it drops in the middle of a feature file, the resets after it fail.
+
+A user context starts from a clean profile, so some of what `capabilities` set up for the browser's own profile does not reach a scenario. On Chrome these are extensions (`goog:chromeOptions.extensions`) and profile preferences such as permissions (`profile.default_content_setting_values.*`), the download folder and `intl.accept_languages`, which keeps the first language only. Device emulation and `acceptInsecureCerts` are kept. If a suite depends on one of the lost settings, set `capabilities: {webSocketUrl: false}` on the instance: the scenarios then run in the default profile with the reset below, and the console and network steps are not available.
+
+A WebDriver session without BiDi user contexts (no `webSocketUrl` in the reply, one at `wss://`, or a driver that does not know `browser.createUserContext`) is reset by hand, and reaches less: the plugin clears `localStorage` and `sessionStorage` of the current origin only, deletes the cookies visible there, and navigates to `about:blank`. Other origins, IndexedDB, Cache Storage, service workers and opened tabs stay until the feature file ends.
 
 ## Session video
 

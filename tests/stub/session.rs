@@ -204,3 +204,99 @@ fn validate_config_refuses_a_typo_through_the_export() {
         "{r}"
     );
 }
+
+#[test]
+fn a_bidi_session_runs_each_scenario_in_a_user_context_of_its_own() {
+    let _guard = serial();
+    let stub = start_stub(StubState {
+        bidi: true,
+        ..Default::default()
+    });
+    let handle = init(&stub, json!({"window": "1024x600"}));
+    let opened = calls(&stub);
+    let at = |calls: &[String], needle: &str| {
+        calls
+            .iter()
+            .position(|c| c.contains(needle))
+            .unwrap_or_else(|| panic!("{needle} missing in {calls:?}"))
+    };
+    let created = at(
+        &opened,
+        r#"BiDi browsingContext.create {"type":"tab","userContext":"user-1"}"#,
+    );
+    let switched = at(&opened, r#"POST /session/s1/window {"handle":"tab-1"}"#);
+    assert!(created < switched, "{opened:?}");
+    stub.state.lock().expect("state").calls.clear();
+
+    assert_eq!(reset(handle)["ok"], true);
+    let reset_calls = calls(&stub);
+    let switched = at(
+        &reset_calls,
+        r#"POST /session/s1/window {"handle":"tab-2"}"#,
+    );
+    let sized = at(&reset_calls, "POST /session/s1/window/rect");
+    let removed = at(
+        &reset_calls,
+        r#"BiDi browser.removeUserContext {"userContext":"user-1"}"#,
+    );
+    assert!(switched < sized && sized < removed, "{reset_calls:?}");
+    // The context takes everything with it: nothing is cleared by hand.
+    assert!(
+        !reset_calls
+            .iter()
+            .any(|c| c.contains("execute/sync") || c.contains("cookie")),
+        "{reset_calls:?}"
+    );
+    drop_instance(handle);
+}
+
+#[test]
+fn a_driver_without_user_contexts_keeps_the_clearing_reset() {
+    let _guard = serial();
+    let stub = start_stub(StubState {
+        bidi: true,
+        no_user_contexts: true,
+        ..Default::default()
+    });
+    let handle = init(&stub, json!({}));
+    stub.state.lock().expect("state").calls.clear();
+    assert_eq!(reset(handle)["ok"], true);
+    let calls = calls(&stub);
+    assert!(
+        calls.iter().any(|c| c == "DELETE /session/s1/cookie"),
+        "{calls:?}"
+    );
+    assert!(!calls.iter().any(|c| c.starts_with("BiDi")), "{calls:?}");
+    drop_instance(handle);
+}
+
+#[test]
+fn a_context_that_cannot_be_used_is_removed_and_the_next_reset_recovers() {
+    let _guard = serial();
+    let stub = start_stub(StubState {
+        bidi: true,
+        ..Default::default()
+    });
+    let handle = init(&stub, json!({}));
+    {
+        let mut state = stub.state.lock().expect("state");
+        state.calls.clear();
+        state.refuse_once = Some("browsingContext.create");
+    }
+    let r = reset(handle);
+    let error = r["error"].as_str().expect("error");
+    assert!(error.contains("browsingContext.create"), "{error}");
+    let removed = |user: &str| {
+        let call = format!(r#"BiDi browser.removeUserContext {{"userContext":"{user}"}}"#);
+        calls(&stub).contains(&call)
+    };
+    assert!(removed("user-2"), "{:?}", calls(&stub));
+    assert!(!removed("user-1"), "{:?}", calls(&stub));
+
+    // A refused removal fails the reset, and the next one removes the new context.
+    stub.state.lock().expect("state").refuse_once = Some("browser.removeUserContext");
+    assert_eq!(reset(handle)["ok"], false);
+    assert_eq!(reset(handle)["ok"], true);
+    assert!(removed("user-3"), "{:?}", calls(&stub));
+    drop_instance(handle);
+}

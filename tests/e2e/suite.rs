@@ -12,12 +12,15 @@ pub const BOTH: &[&str] = &[
     "tests/features/click.feature",
     "tests/features/fill.feature",
     "tests/features/pages.feature",
+    "tests/features/reset.feature",
 ];
 
 #[allow(dead_code, reason = "the stub suite does not read it")]
 pub const CHROME_ONLY: &[&str] = &[
     // A date is typed in the order of the browser's locale there.
     "tests/features/fill_chrome.feature",
+    // What Obscura does not have to show: caches, service workers, a new tab.
+    "tests/features/reset_tabs.feature",
 ];
 
 pub const OBSCURA_ONLY: &[&str] = &[

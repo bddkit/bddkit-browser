@@ -121,21 +121,34 @@ impl Instance {
                 session_id: id.to_string(),
                 started_at_unix_ms: video::now_ms(),
             });
-        let (w, h) = config.window;
-        if let Err(e) = backend.set_window_size(w, h) {
-            let _ = backend.close();
-            return Err(format!("cannot size the window to {w}x{h}: {e}"));
-        }
-        if let Err(e) = backend.connect_events(buffers, debug) {
+        if let Err(e) = Self::prepare(&mut backend, config.window, buffers, debug) {
             let _ = backend.close();
             return Err(e);
         }
         Ok((backend, driver, recording))
     }
 
+    /// What a new session needs before the first step.
+    fn prepare(
+        backend: &mut Backend,
+        window: (u32, u32),
+        buffers: &Arc<Mutex<Buffers>>,
+        debug: bool,
+    ) -> Result<(), String> {
+        backend.connect_events(buffers, debug)?;
+        // A user context's window is sized as it opens.
+        if !backend.isolate(window)? {
+            let (w, h) = window;
+            backend
+                .set_window_size(w, h)
+                .map_err(|e| format!("cannot size the window to {w}x{h}: {e}"))?;
+        }
+        Ok(())
+    }
+
     /// `HttpState::reset` for a browser.
     pub fn reset(&self) -> Result<(), String> {
-        self.backend.clear_browser_state()?;
+        self.backend.clear_browser_state(self.config.window)?;
         self.screenshots.store(0, Ordering::Relaxed);
         self.doms.store(0, Ordering::Relaxed);
         if let Ok(mut b) = self.buffers.lock() {

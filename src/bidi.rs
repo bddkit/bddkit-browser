@@ -1,18 +1,14 @@
-//! WebDriver BiDi: the event side of the session. One WebSocket, one reader
-//! thread, which folds the events into the instance's `Buffers`.
+//! WebDriver BiDi: the events of the session, folded into the instance's
+//! `Buffers`, and the few commands `WebDriver` classic has no word for.
 
-use std::io::ErrorKind;
-use std::net::TcpStream;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Value, json};
-use tungstenite::stream::MaybeTlsStream;
-use tungstenite::{Message, WebSocket};
+use url::Url;
 
 use crate::buffers::{Buffers, ConsoleEntry, NetworkEntry};
+use crate::socket::{Connection, Protocol};
 
 const EVENTS: [&str; 3] = [
     "log.entryAdded",
@@ -78,12 +74,21 @@ impl Buffers {
     }
 }
 
-pub struct Bidi {
-    stop: Arc<AtomicBool>,
-    reader: Mutex<Option<JoinHandle<()>>>,
+/// How long a command may take; the subscribe, which opens the channel, less.
+const CALL_TIMEOUT: Duration = Duration::from_secs(30);
+const SUBSCRIBE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A command the driver did not carry out.
+#[derive(Debug)]
+pub struct Refused {
+    /// The protocol's error code; `None` when there was no answer at all.
+    pub code: Option<String>,
+    pub message: String,
 }
 
-type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
+pub struct Bidi {
+    connection: Connection,
+}
 
 impl Bidi {
     pub fn connect(
@@ -91,117 +96,63 @@ impl Bidi {
         buffers: Arc<Mutex<Buffers>>,
         debug: bool,
     ) -> Result<Self, String> {
-        let (mut socket, _) =
-            tungstenite::connect(ws_url).map_err(|e| format!("BiDi socket {ws_url}: {e}"))?;
-        // Set before the subscribe reply is awaited, not after: otherwise a
-        // driver that never answers blocks this call forever instead of
-        // failing `open`.
-        if let MaybeTlsStream::Plain(tcp) = socket.get_mut() {
-            tcp.set_read_timeout(Some(Duration::from_millis(200)))
-                .map_err(|e| format!("BiDi socket timeout: {e}"))?;
+        let url = Url::parse(ws_url).map_err(|e| format!("BiDi socket {ws_url}: {e}"))?;
+        let connection = Connection::open(
+            Protocol::Bidi,
+            &url,
+            None,
+            buffers,
+            debug,
+            SUBSCRIBE_TIMEOUT,
+        )
+        .map_err(|e| format!("BiDi socket {ws_url}: {e}"))?;
+        let bidi = Self { connection };
+        bidi.send(
+            "session.subscribe",
+            &json!({"events": EVENTS}),
+            SUBSCRIBE_TIMEOUT,
+        )
+        .map_err(|e| format!("BiDi subscribe: {}", e.message))?;
+        Ok(bidi)
+    }
+
+    /// Sends one command and waits for its `result`.
+    pub fn call(&self, method: &str, params: &Value) -> Result<Value, Refused> {
+        self.send(method, params, CALL_TIMEOUT)
+    }
+
+    fn send(&self, method: &str, params: &Value, deadline: Duration) -> Result<Value, Refused> {
+        let mut reply = self
+            .connection
+            .request(method, params, None, deadline)
+            .map_err(|message| Refused {
+                code: None,
+                message,
+            })?;
+        if reply["type"] == "success" {
+            return Ok(reply["result"].take());
         }
-        socket
-            .send(Message::Text(
-                json!({"id": 1, "method": "session.subscribe", "params": {"events": EVENTS}})
-                    .to_string()
-                    .into(),
-            ))
-            .map_err(|e| format!("BiDi subscribe: {e}"))?;
-        // The subscribe reply comes before any event of interest; read it
-        // here, synchronously, so the reader thread never has to route
-        // command replies. Bounded to 5s total: the 200ms socket timeout
-        // alone would otherwise let this loop run forever on a driver that
-        // keeps the socket open but never answers.
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            if Instant::now() >= deadline {
-                return Err("BiDi subscribe: no reply within 5s".to_string());
-            }
-            let message = match socket.read() {
-                Ok(m) => m,
-                Err(tungstenite::Error::Io(e))
-                    if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
-                {
-                    continue;
-                }
-                Err(e) => return Err(format!("BiDi subscribe reply: {e}")),
-            };
-            let Message::Text(text) = message else {
-                continue;
-            };
-            let v: Value =
-                serde_json::from_str(&text).map_err(|e| format!("BiDi reply is not JSON: {e}"))?;
-            if v["id"] == 1 {
-                if v["type"] != "success" {
-                    return Err(format!(
-                        "BiDi subscribe refused: {}",
-                        v["message"].as_str().unwrap_or(&text)
-                    ));
-                }
-                break;
-            }
-        }
-        let stop = Arc::new(AtomicBool::new(false));
-        let reader = std::thread::spawn({
-            let stop = Arc::clone(&stop);
-            move || read_loop(socket, &buffers, &stop, debug)
-        });
-        Ok(Self {
-            stop,
-            reader: Mutex::new(Some(reader)),
+        let text = reply["message"].as_str().unwrap_or("unknown error");
+        Err(Refused {
+            code: reply["error"].as_str().map(str::to_string),
+            message: format!("{method}: {text}"),
         })
+    }
+
+    pub fn set_debug(&self, on: bool) {
+        self.connection.set_debug(on);
     }
 
     /// Stops the reader and closes the socket. Idempotent.
     pub fn close(&self) {
-        self.stop.store(true, Ordering::SeqCst);
-        if let Some(handle) = self.reader.lock().ok().and_then(|mut g| g.take()) {
-            let _ = handle.join();
-        }
+        self.connection.shutdown();
     }
-}
-
-impl Drop for Bidi {
-    fn drop(&mut self) {
-        self.close();
-    }
-}
-
-fn read_loop(mut socket: Socket, buffers: &Mutex<Buffers>, stop: &AtomicBool, debug: bool) {
-    while !stop.load(Ordering::SeqCst) {
-        match socket.read() {
-            Ok(Message::Text(text)) => {
-                if debug {
-                    eprintln!("[browser] bidi {text}");
-                }
-                if let Ok(v) = serde_json::from_str::<Value>(&text)
-                    && let Ok(mut b) = buffers.lock()
-                {
-                    b.apply(&v);
-                }
-            }
-            Ok(Message::Close(_))
-            | Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
-                return;
-            }
-            Err(tungstenite::Error::Io(e))
-                if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
-            Ok(_) => {}
-            Err(e) => {
-                if debug {
-                    eprintln!("[browser] bidi read: {e}");
-                }
-                return;
-            }
-        }
-    }
-    let _ = socket.close(None);
-    // Drain the close handshake, bounded by the read timeout.
-    let _ = socket.read();
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
     use serde_json::json;
 

@@ -1,0 +1,49 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Storage</title>
+<a id="other">Other origin</a>
+<button id="tab">Open a tab</button>
+<script>
+// Stores something in every storage an origin has (`?store`), or says what is there. A script step is not needed for either.
+const other = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+document.getElementById('tab').onclick = () => window.open('/pinging');
+document.getElementById('other').href = `http://${other}:${location.port}/storage${location.search}`;
+
+// The element appears with the result, so a lookup of it waits for the storage calls.
+function show(text) {
+  const state = document.createElement('p');
+  state.dataset.test = 'state';
+  state.textContent = text;
+  document.body.append(state);
+}
+
+async function store() {
+  localStorage.setItem('k', 'v');
+  sessionStorage.setItem('k', 'v');
+  document.cookie = 'k=v';
+  await new Promise((done, failed) => {
+    const open = indexedDB.open('app');
+    open.onsuccess = () => { open.result.close(); done(); };
+    open.onerror = failed;
+  });
+  // Obscura has no Cache Storage and no service workers to speak of.
+  if (self.caches) await caches.open('app');
+  // Where there is a Cache Storage there are service workers too, and a failure to register one shows.
+  if (self.caches) await navigator.serviceWorker.register('/sw.js');
+  return `stored on ${location.hostname}: ${await read()}`;
+}
+
+async function read() {
+  const list = (names) => names.join(',') || '-';
+  const databases = (await indexedDB.databases()).map((d) => d.name);
+  const cached = self.caches ? await caches.keys() : [];
+  let workers = [];
+  try { workers = await navigator.serviceWorker.getRegistrations(); } catch (e) {}
+  return `local=${localStorage.getItem('k') ?? '-'} session=${sessionStorage.getItem('k') ?? '-'} cookie=${document.cookie || '-'} databases=${list(databases)} caches=${list(cached)} workers=${workers.length}`;
+}
+
+(location.search.includes('store') ? store() : read()).then(
+  (text) => show(text),
+  (error) => show(`failed: ${error}`),
+);
+</script>

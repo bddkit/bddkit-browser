@@ -2,7 +2,6 @@
 //! one page in it, per instance.
 
 mod click;
-mod connection;
 mod elements;
 mod events;
 mod fill;
@@ -10,7 +9,7 @@ mod fill;
 mod tests;
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -18,16 +17,21 @@ use tungstenite::http::HeaderValue;
 use url::Url;
 
 use crate::buffers::Buffers;
-use connection::{CONNECT_TIMEOUT, Connection, Load};
+use crate::socket::{CONNECT_TIMEOUT, Connection, Load, Protocol};
 
 /// How long one command may take, as long as a `WebDriver` command may.
 const CALL_TIMEOUT: Duration = Duration::from_mins(2);
 
-pub struct Cdp {
-    connection: Connection,
+/// One scenario's browser context and the page in it.
+struct Page {
     context: String,
     /// The session of the page, which every command about it carries.
     session: String,
+}
+
+pub struct Cdp {
+    connection: Connection,
+    page: Mutex<Page>,
     /// How long a navigation may take, its `load` included. Obscura gives up
     /// on a resource that hangs after 30s and only then fires `load`.
     load_timeout: Duration,
@@ -110,6 +114,19 @@ fn dispose(connection: &Connection, context: &str) -> Result<(), String> {
         .map(drop)
 }
 
+/// A context of its own with a page in it.
+fn new_page(connection: &Connection) -> Result<Page, String> {
+    let context = connection.call("Target.createBrowserContext", &json!({}), None)?;
+    let context = string(&context, "browserContextId")?;
+    match attach(connection, &context) {
+        Ok(session) => Ok(Page { context, session }),
+        Err(e) => {
+            let _ = dispose(connection, &context);
+            Err(e)
+        }
+    }
+}
+
 impl Cdp {
     /// Connects and opens a context of its own. `buffers` receives the page's
     /// console and network events from then on.
@@ -134,6 +151,7 @@ impl Cdp {
                 // Named here: `/json/version` may point somewhere else than
                 // the URL the caller reports.
                 Connection::open(
+                    Protocol::Cdp,
                     &ws,
                     authorization.as_ref(),
                     Arc::clone(buffers),
@@ -143,25 +161,30 @@ impl Cdp {
                 .map_err(|e| format!("{ws}: {e}"))
             })
             .map_err(|e| format!("{e} ({sent})"))?;
-        let context = connection.call("Target.createBrowserContext", &json!({}), None)?;
-        let context = string(&context, "browserContextId")?;
-        match attach(&connection, &context) {
-            Ok(session) => Ok(Self {
-                connection,
-                context,
-                session,
-                load_timeout: CALL_TIMEOUT,
-            }),
-            Err(e) => {
-                let _ = dispose(&connection, &context);
-                Err(e)
-            }
-        }
+        let page = new_page(&connection)?;
+        Ok(Self {
+            connection,
+            page: Mutex::new(page),
+            load_timeout: CALL_TIMEOUT,
+        })
+    }
+
+    fn page(&self) -> MutexGuard<'_, Page> {
+        self.page.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A new context and page in place of the old ones, which are disposed of
+    /// with everything their pages stored and every page they opened.
+    pub fn renew(&self) -> Result<(), String> {
+        let new = new_page(&self.connection)?;
+        let old = std::mem::replace(&mut *self.page(), new);
+        dispose(&self.connection, &old.context)
     }
 
     /// For the trace.
     pub fn describe(&self) -> String {
-        format!("CDP context {} (session {})", self.context, self.session)
+        let page = self.page();
+        format!("CDP context {} (session {})", page.context, page.session)
     }
 
     pub fn last_exchange(&self) -> Option<String> {
@@ -173,7 +196,8 @@ impl Cdp {
     }
 
     fn call(&self, method: &str, params: &Value) -> Result<Value, String> {
-        self.connection.call(method, params, Some(&self.session))
+        let session = self.page().session.clone();
+        self.connection.call(method, params, Some(&session))
     }
 
     /// The value of a JavaScript expression; `null` when it has none.
@@ -195,10 +219,10 @@ impl Cdp {
         Err(format!("Runtime.evaluate: {thrown}"))
     }
 
-    /// Runs `script`, a function body, for its effect.
-    pub fn run(&self, script: &str) -> Result<(), String> {
-        self.evaluate(&format!("(function(){{ {script} }})()"))
-            .map(drop)
+    /// Asks the page for nothing: the events an earlier command caused are in
+    /// once this one is answered.
+    pub fn round_trip(&self) -> Result<(), String> {
+        self.evaluate("(function(){})()").map(drop)
     }
 
     fn evaluate_text(&self, expression: &str) -> Result<String, String> {
@@ -280,15 +304,9 @@ impl Cdp {
             .map_err(failed)
     }
 
-    /// Every cookie of this context, whatever its domain.
-    pub fn clear_cookies(&self) -> Result<(), String> {
-        self.call("Network.clearBrowserCookies", &json!({}))
-            .map(drop)
-    }
-
     /// `Page.navigate`, its refusal in either form an error. Returns when the
     /// browser answers, which is not a promise that the page has loaded.
-    pub fn send_to(&self, url: &str) -> Result<Value, String> {
+    fn send_to(&self, url: &str) -> Result<Value, String> {
         let reply = self.call("Page.navigate", &json!({"url": url}))?;
         match reply["errorText"].as_str() {
             Some(error) if !error.is_empty() => Err(format!("Page.navigate: {error}")),
@@ -322,7 +340,8 @@ impl Cdp {
     /// Disposes the context, then closes the socket. `Instance::close` calls
     /// it once.
     pub fn close(&self) -> Result<(), String> {
-        let result = dispose(&self.connection, &self.context);
+        let context = self.page().context.clone();
+        let result = dispose(&self.connection, &context);
         self.connection.shutdown();
         result
     }

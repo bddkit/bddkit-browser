@@ -321,9 +321,24 @@ impl Session {
         self.post("refresh", &json!({})).map(drop)
     }
 
+    pub fn switch_to_window(&self, handle: &str) -> Result<(), Error> {
+        self.post("window", &json!({"handle": handle})).map(drop)
+    }
+
     pub fn set_window_rect(&self, width: u32, height: u32) -> Result<(), Error> {
         self.post("window/rect", &json!({"width": width, "height": height}))
             .map(drop)
+    }
+
+    /// Sizes the window and puts it in the top left corner of the screen: a
+    /// new one opens a step further each time, and a recording of the display
+    /// would lose the page.
+    pub fn place_window(&self, width: u32, height: u32) -> Result<(), Error> {
+        self.post(
+            "window/rect",
+            &json!({"x": 0, "y": 0, "width": width, "height": height}),
+        )
+        .map(drop)
     }
 
     pub fn find(&self, using: Strategy, value: &str) -> Result<Option<Element>, Error> {
