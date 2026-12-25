@@ -251,6 +251,8 @@ impl Backend {
                     .map_err(|e| format!("leaving the page: {e}"))
             }
             Self::Cdp(c) => {
+                c.release_elements()
+                    .map_err(|e| format!("releasing element handles: {e}"))?;
                 c.run(CLEAR_STORAGE)
                     .map_err(|e| format!("clearing web storage: {e}"))?;
                 c.clear_cookies()
@@ -329,7 +331,10 @@ impl Backend {
 
     /// One look over the document; `None` when nothing matches.
     pub fn find(&self, using: Strategy, value: &str) -> Result<Option<Element>, Error> {
-        Ok(self.webdriver()?.session.find(using, value)?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.find(using, value)?),
+            Self::Cdp(c) => c.find(using, value, None),
+        }
     }
 }
 
@@ -342,7 +347,10 @@ impl Backend {
         using: Strategy,
         value: &str,
     ) -> Result<Option<Element>, Error> {
-        Ok(self.webdriver()?.session.find_in(element, using, value)?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.find_in(element, using, value)?),
+            Self::Cdp(c) => c.find(using, value, Some(element)),
+        }
     }
 
     pub fn click(&self, element: &Element) -> Result<(), Error> {
@@ -363,7 +371,10 @@ impl Backend {
     }
 
     pub fn attribute(&self, element: &Element, name: &str) -> Result<Option<String>, Error> {
-        Ok(self.webdriver()?.session.attribute(element, name)?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.attribute(element, name)?),
+            Self::Cdp(c) => c.attribute(element, name),
+        }
     }
 
     pub fn property(&self, element: &Element, name: &str) -> Result<Value, Error> {
@@ -371,7 +382,10 @@ impl Backend {
     }
 
     pub fn outer_html(&self, element: &Element) -> Result<String, Error> {
-        Ok(self.webdriver()?.session.outer_html(element)?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.outer_html(element)?),
+            Self::Cdp(c) => c.outer_html(element),
+        }
     }
 
     pub fn displayed(&self, element: &Element) -> Result<bool, Error> {

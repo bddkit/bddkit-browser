@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="und">
+<head>
+<meta charset="utf-8">
+<title>Lookups — bddkit demo</title>
+<!-- The expressions the lookup table reads, one per meta. -->
+<meta name="link-exact" content="//a[normalize-space(.)='New order' or @title='New order' or @id='New order' or .//img[@alt='New order']]">
+<meta name="link-partial" content="//a[contains(normalize-space(.), 'New ord')]">
+<meta name="link-image" content="//a[normalize-space(.)='Logo pic' or @title='Logo pic' or @id='Logo pic' or .//img[@alt='Logo pic']]">
+<meta name="button-exact" content="//button[normalize-space(.)='Send' or @value='Send' or @id='Send' or @name='Send' or @title='Send'] | //input[(@type='submit' or @type='button' or @type='reset' or @type='image') and (@value='Send' or @id='Send' or @name='Send' or @title='Send')]">
+<meta name="button-partial" content="//button[contains(normalize-space(.), 'Send lat')] | //input[(@type='submit' or @type='button' or @type='reset' or @type='image') and contains(@value, 'Send lat')]">
+<meta name="button-quotes" content="//button[normalize-space(.)=concat('Pay &quot;it', &quot;'&quot;, 's&quot; now') or @value=concat('Pay &quot;it', &quot;'&quot;, 's&quot; now') or @id=concat('Pay &quot;it', &quot;'&quot;, 's&quot; now') or @name=concat('Pay &quot;it', &quot;'&quot;, 's&quot; now') or @title=concat('Pay &quot;it', &quot;'&quot;, 's&quot; now')] | //input[(@type='submit' or @type='button' or @type='reset' or @type='image') and (@value=concat('Pay &quot;it', &quot;'&quot;, 's&quot; now') or @id=concat('Pay &quot;it', &quot;'&quot;, 's&quot; now') or @name=concat('Pay &quot;it', &quot;'&quot;, 's&quot; now') or @title=concat('Pay &quot;it', &quot;'&quot;, 's&quot; now'))]">
+<meta name="field-attribute" content="//*[(self::input and not(@type='submit' or @type='button' or @type='reset' or @type='image')) or self::textarea or self::select][@id='E-mail' or @name='E-mail' or @placeholder='E-mail']">
+<meta name="field-label" content="//*[(self::input and not(@type='submit' or @type='button' or @type='reset' or @type='image')) or self::textarea or self::select][@id=//label[normalize-space(.)='Phone']/@for] | //label[normalize-space(.)='Phone']//*[self::input or self::select or self::textarea]">
+<meta name="field-label-partial" content="//*[(self::input and not(@type='submit' or @type='button' or @type='reset' or @type='image')) or self::textarea or self::select][@id=//label[contains(normalize-space(.), 'address')]/@for] | //label[contains(normalize-space(.), 'address')]//*[self::input or self::select or self::textarea]">
+<meta name="field-inside-label" content="//*[(self::input and not(@type='submit' or @type='button' or @type='reset' or @type='image')) or self::textarea or self::select][@id=//label[normalize-space(.)='Inside']/@for] | //label[normalize-space(.)='Inside']//*[self::input or self::select or self::textarea]">
+<meta name="option" content=".//option[normalize-space(.)='Latvia' or @value='Latvia']">
+<meta name="text" content="//body//*[text()[contains(normalize-space(.), 'row 77')]]">
+<meta name="ancestor" content="//input[@id='ins']/ancestor::label">
+<meta name="ancestor-or-self" content="//input[@id='ins']/ancestor-or-self::*[2]">
+<meta name="following" content="//label[@for='phone']/following::input[2]">
+<meta name="preceding" content="//table//input[@name='n3']/preceding::button[1]">
+<meta name="preceding-sibling" content="(//tr)[3]/td[2]/preceding-sibling::td//a">
+<meta name="following-sibling" content="//button[.='Send']/following-sibling::button">
+<meta name="parent-short" content="//a[@title='t5']/../../td[last()]/input">
+<meta name="parent" content="//img[@alt='Logo pic']/parent::a">
+<meta name="self" content="//*[self::select][@name='country']">
+<meta name="child" content="/child::html/child::body/child::nav/child::a[2]">
+<meta name="descendant" content="//form/descendant::input[2]">
+<meta name="descendant-or-self" content="//select/descendant-or-self::*[3]">
+<meta name="attribute-axis" content="//a[attribute::title='t12']">
+<meta name="namespace-axis" content="//select[not(namespace::nothing)]">
+<meta name="svg-by-name" content="//*[local-name()='svg']/*[local-name()='title']/..">
+<meta name="following-attribute" content="//label[@for='phone']/@for/following::input[4]">
+<meta name="preceding-attribute" content="//label[@for='addr']/@for/preceding::input[4]">
+<meta name="nested-path" content="//table//tr[td/a[@title='t12']]//button">
+<meta name="last" content="//tr[last()]/td[position()=2]/button">
+<meta name="mod" content="//tr[position() mod 100 = 0][3]//a">
+<meta name="absolute" content="/html/body/nav/a[2]">
+<meta name="upper-case" content="//INPUT[@ID='phone']">
+<meta name="union" content="//button[.='Edit 3'] | //button[.='Send']">
+<meta name="unary-minus" content="//tr[position() = - -2 * 3 - 1]//a">
+<meta name="div" content="//tr[position() = round(99 div 2) + ceiling(0.2)]//a">
+<meta name="relational" content="//tr[@data-n &gt; 8 and @data-n &lt;= 9]//a">
+<meta name="not-equal" content="(//tr[@data-n != 1])[1]//a">
+<meta name="absolute-in-predicate" content="//tr[@data-n = sum(//tr[position() &lt; 4]/@data-n)]//a">
+<meta name="count" content="//a[starts-with(@title, 't99') and count(ancestor::*) &gt; 3]">
+<meta name="contains-not" content="(//a[contains(., 'row 1') and not(contains(., 'row 10'))])[2]">
+<meta name="substring" content="//a[substring(@title, 2) = 17]">
+<meta name="substring-after" content="//tr[number(substring-after(td[1]/a/@title, 't')) = floor(41.9) + 1]//a">
+<meta name="substring-before" content="//a[substring-before(., ' 5') = 'row']">
+<meta name="string-length" content="//input[string-length(@name) = 4]">
+<meta name="translate" content="//button[translate(normalize-space(.), 'EDIT', 'edit') = 'edit 7']">
+<meta name="concat" content="//a[concat('row ', '8') = . and true() and boolean(@href) and not(false())]">
+<meta name="string" content="//a[string(@title) = string(13)]/../a | //a[string() = 'row 13']">
+<meta name="name" content="//*[name()='textarea']">
+<meta name="id" content="id('phone')">
+<meta name="lang" content="//div[@lang and not(lang('en'))]/i">
+<meta name="text-node" content="//td[2]/button[text() = 'Edit 5']">
+<meta name="node-test" content="//select[node()]/option[last()]">
+</head>
+<body>
+<nav><a href="/login" data-id="decoy-link">Home</a><a href="orders/new" data-id="new-order">New order</a><a href="#" data-id="logo-link"><img alt="Logo pic" src="data:," data-id="logo"></a></nav>
+<div><button data-id="decoy-button">Cancel</button><button data-id="send">Send</button><button data-id="send-later">Send later</button><input type="submit" value="Pay &quot;it's&quot; now" data-id="pay"></div>
+<form>
+<input name="decoy" data-id="decoy-field">
+<input placeholder="E-mail" data-id="email">
+<label for="phone">Phone</label><input id="phone" data-id="phone">
+<label for="addr">Postal address line</label><input id="addr" data-id="address">
+<label data-id="inside-label">Inside<input id="ins" data-id="inside" disabled></label>
+<select name="country" data-id="country"><option data-id="decoy-option">Estonia</option><option value="lv" data-id="latvia">Latvia</option></select>
+<textarea data-id="notes"></textarea>
+</form>
+<svg data-id="drawing" width="1" height="1"><title>drawing</title></svg>
+<div lang="en-GB"><i data-id="british" hidden>colour</i></div>
+<!-- 1,000 rows, about 6,000 elements: the size a lookup is timed on. -->
+<table><tbody>
+{{rows}}
+</tbody></table>
+</body>
+</html>

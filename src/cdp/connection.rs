@@ -227,7 +227,7 @@ impl Connection {
             .map_err(|e| e.clone())?
             .insert(id, sender);
         if self.shared.debug.load(Ordering::Relaxed) {
-            eprintln!("[browser] cdp > {request}");
+            eprintln!("[browser] cdp > {}", truncate(request));
         }
         let sent = lock(&self.writer).send(Message::Text(request.into()));
         if let Err(e) = sent {

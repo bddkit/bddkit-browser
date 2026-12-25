@@ -248,4 +248,33 @@ mod tests {
             ".//option[normalize-space(.)='Latvia' or @value='Latvia']"
         );
     }
+
+    /// The lookup table of `tests/features/lookup.feature` runs what these
+    /// functions build: the page it reads must not drift from them.
+    #[test]
+    fn the_lookup_page_holds_the_expressions_built_here() {
+        let page = include_str!("../examples/site/static/xpath.html");
+        let strategy = |l: Lookup, n: usize| l.strategies[n].1.clone();
+        for xpath in [
+            strategy(link("New order"), 0),
+            strategy(link("New ord"), 1),
+            strategy(link("Logo pic"), 0),
+            strategy(button("Send"), 0),
+            strategy(button("Send lat"), 1),
+            strategy(button("Pay \"it's\" now"), 0),
+            strategy(field("E-mail"), 0),
+            strategy(field("Phone"), 1),
+            strategy(field("address"), 2),
+            strategy(field("Inside"), 1),
+            strategy(selector("text=row 77"), 0),
+            option_xpath("Latvia"),
+        ] {
+            let held = xpath
+                .replace('&', "&amp;")
+                .replace('"', "&quot;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
+            assert!(page.contains(&format!("content=\"{held}\"")), "{xpath}");
+        }
+    }
 }

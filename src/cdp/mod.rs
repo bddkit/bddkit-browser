@@ -2,6 +2,7 @@
 //! one page in it, per instance.
 
 mod connection;
+mod elements;
 mod events;
 #[cfg(test)]
 mod tests;

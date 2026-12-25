@@ -386,7 +386,7 @@ fn project_obscura(name: &str, site: &Site, url: &str, file: &str) -> PathBuf {
     let dir = setup_project(name, &negatives(), &[file]);
     let site_url = format!("http://localhost:{}", site.port);
     let browser_block = format!(
-        "  browser:\n    obscura:\n      browser: obscura\n      url: {url}\n      base_url: {site_url}\n      on_failure: dom\n"
+        "  browser:\n    obscura:\n      browser: obscura\n      url: {url}\n      base_url: {site_url}\n      on_failure: dom\n      find_timeout_secs: 1\n"
     );
     write_config(&dir, &site_url, &browser_block);
     dir
@@ -492,6 +492,45 @@ fn obscura_fails_on_text_that_is_on_the_page() {
 }
 
 #[test]
+fn obscura_fails_to_read_an_attribute_of_a_missing_element() {
+    obscura_scenario_fails("no-element", r##"no element "#nope" found within 1s"##);
+}
+
+#[test]
+fn obscura_fails_on_a_missing_attribute() {
+    obscura_scenario_fails(
+        "no-attribute",
+        r#"the element has no attribute "data-nope""#,
+    );
+}
+
+#[test]
+fn obscura_fails_on_an_xpath_that_does_not_parse() {
+    obscura_scenario_fails(
+        "bad-xpath",
+        r#"SyntaxError: unexpected end in XPath "//a[""#,
+    );
+}
+
+#[test]
+fn obscura_fails_on_an_xpath_that_finds_an_attribute() {
+    obscura_scenario_fails(
+        "xpath-attribute",
+        r#"SyntaxError: the first match is not an element in XPath "//input/@name""#,
+    );
+}
+
+#[test]
+fn obscura_fails_on_a_css_selector_that_does_not_parse() {
+    obscura_scenario_fails("bad-css", "Failed to parse selector 'a['");
+}
+
+#[test]
+fn obscura_fails_to_dump_a_missing_element() {
+    obscura_scenario_fails("no-dump", r##"no element "#nope" on the page"##);
+}
+
+#[test]
 fn doctor_live_probes_obscura() {
     let Some((bin, url)) = obscura_stand() else {
         return;
@@ -504,4 +543,61 @@ fn doctor_live_probes_obscura() {
         output.contains("browser obscura") && output.contains("probed clean"),
         "{output}"
     );
+}
+
+/// Runs `lookup.feature` and checks what its steps cannot: the dump of one
+/// element.
+fn lookup_table_passes(bin: &Path, dir: &Path) {
+    let (code, output) = bddkit(bin, dir, &["run", "--cucumber-json", "report.json"]);
+    assert_eq!(code, Some(0), "{output}");
+    let dom = find_file(&dir.join("artifacts"), "dom-1.html")
+        .unwrap_or_else(|| panic!("no DOM dump: {output}"));
+    let html = std::fs::read_to_string(dom).expect("the dump");
+    assert!(
+        html.starts_with("<a ") && html.contains("data-id=\"new-order\""),
+        "{html}"
+    );
+}
+
+/// Our evaluator's speed: the page holds about 6,000 elements. Every step that
+/// looks up an expression read from it, the lookups of `find.rs` among them,
+/// takes well under a second.
+fn assert_lookups_are_quick(report: &Path) {
+    let report = std::fs::read(report).expect("the report");
+    let report: serde_json::Value = serde_json::from_slice(&report).expect("JSON");
+    let slowest = report
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|feature| feature["elements"].as_array().into_iter().flatten())
+        .flat_map(|scenario| scenario["steps"].as_array().into_iter().flatten())
+        .filter(|step| {
+            let name = step["name"].as_str().unwrap_or("");
+            name.contains("of \"xpath=<<x>>\"")
+        })
+        .map(|step| step["result"]["duration"].as_u64().expect("a duration"))
+        .max()
+        .expect("a lookup step in the report");
+    let slowest = Duration::from_nanos(slowest);
+    eprintln!("slowest lookup: {slowest:?}");
+    assert!(slowest < Duration::from_secs(1), "{slowest:?}");
+}
+
+#[test]
+fn the_lookup_table_passes_on_chrome() {
+    let bin = require_stand!();
+    let site = start_site();
+    let dir = project("lookup-chrome", &site, &negatives(), &["lookup.feature"]);
+    lookup_table_passes(&bin, &dir);
+}
+
+#[test]
+fn the_lookup_table_passes_on_obscura() {
+    let Some((bin, url)) = obscura_stand() else {
+        return;
+    };
+    let site = start_site();
+    let dir = project_obscura("lookup-obscura", &site, &url, "lookup.feature");
+    lookup_table_passes(&bin, &dir);
+    assert_lookups_are_quick(&dir.join("report.json"));
 }
