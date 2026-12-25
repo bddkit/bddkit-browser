@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reading elements — bddkit demo</title>
+<!-- What the text, visibility and state steps read. A decoy stands before the element a scenario looks for. -->
+<style>
+.upper { text-transform: uppercase; }
+.lower { text-transform: lowercase; }
+.title { text-transform: capitalize; }
+.plain { text-transform: none; }
+.gone { display: none; }
+.faded { opacity: 0; }
+.unseen { visibility: hidden; }
+.seen { visibility: visible; }
+.zero { width: 0; height: 0; }
+.clip { overflow: hidden; }
+.panel { height: 0; overflow: hidden; }
+.cut { width: 0; overflow: clip; }
+.scroller { height: 20px; overflow: auto; }
+.left { position: absolute; left: -9999px; }
+.above { position: absolute; top: -9999px; }
+.escape { position: absolute; }
+.contents { display: contents; }
+.far { margin-top: 2000px; }
+.kept { white-space: pre-wrap; }
+.lines { white-space: pre-line; }
+</style>
+</head>
+<body>
+<h1 id="heading">Reading elements</h1>
+
+<div class="upper"><p>decoy</p><p id="upper">sign <b>in</b> <span class="plain">as Guest</span></p></div>
+<p class="lower">decoy</p>
+<p id="lower" class="lower">ALL Quiet</p>
+<p class="title">decoy</p>
+<p id="title" class="title">ann o'neil: 2nd <span>ord</span>er, élan (new) снова</p>
+<p><button type="button">decoy</button> <button type="button" id="button" class="upper">sign in</button></p>
+<p class="upper"><input type="button" value="Ignored" id="input-button"></p>
+
+<div id="mixed">Shown <span class="gone">NONE</span><span class="unseen">VIS <b class="seen">again</b> </span><span class="faded">FADED </span>text</div>
+<p>decoy</p>
+<p id="secret" class="gone">SECRET none</p>
+<p id="secret-unseen" class="unseen">SECRET visibility</p>
+<p id="secret-faded" class="faded">SECRET opacity</p>
+<div class="gone"><p id="in-gone">SECRET parent none</p></div>
+<div class="faded"><p id="in-faded">SECRET parent opacity</p></div>
+<div class="unseen"><p id="in-unseen">SECRET parent visibility</p><p id="seen-again" class="seen">seen again</p></div>
+<div id="nothing" class="zero"></div>
+<div id="zero-clipped" class="zero clip">SECRET zero</div>
+<div id="zero-overflowing" class="zero">overflowing</div>
+<div class="panel"><p id="collapsed">SECRET collapsed</p><a href="#"><img src="/pixel.svg" alt="" width="10" height="10"></a> <a href="#" id="collapsed-link">SECRET link</a></div>
+<div class="cut"><p id="cut">SECRET cut</p></div>
+<div class="clip"><p id="escaped" class="escape">escaped the clip</p></div>
+<div class="scroller"><p>first</p><p id="scrolled">scrolled to</p></div>
+<p id="off-left" class="left">SECRET left</p>
+<p id="off-top" class="above">SECRET above</p>
+<div class="contents" id="contents">contents text</div>
+<input type="hidden" id="hidden-input" name="token" value="x">
+<span id="empty"></span>
+
+<p id="around"><a href="#">decoy</a><a href="#" id="around-image"><img src="/pixel.svg" alt="logo" width="10" height="10"></a></p>
+<p id="beside"><img src="/pixel.svg" alt="" width="10" height="10"> <a href="#" id="beside-image">beside an image</a></p>
+<div class="clip"><p><img src="/pixel.svg" alt="" width="10" height="10"> <a href="#" id="in-card">inside a card</a></p></div>
+<p><label id="around-box">Agree <input type="checkbox" name="agree"></label></p>
+<p><a href="#" id="around-block"><span class="title" style="display: block">a block link</span></a></p>
+
+<div id="paragraphs"><p>First paragraph.</p><p>Second   paragraph.<br>After a break.</p></div>
+<table id="table"><tr><th>Item</th><th>Count</th></tr><tr><td>Apples</td><td>3</td></tr></table>
+<pre id="pre">two  spaces
+  indented</pre>
+<p id="kept" class="kept">kept   spaces
+next</p>
+<p id="lines" class="lines">one   space
+next</p>
+<p id="nbsp">no&nbsp;&nbsp;break</p>
+<ul id="list"><li>alpha</li><li>beta</li></ul>
+
+<p><label for="decoy-country">Decoy</label> <select id="decoy-country"><option value="lv">Latvia</option></select></p>
+<p><label for="country">Country</label> <select id="country" class="upper"><option value="lv" selected>Latvia</option><option value="ee">Estonia</option></select></p>
+<p><label for="decoy-name">Other name</label> <input id="decoy-name" value="decoy"></p>
+<p><label for="name">Name</label> <input id="name" value="from the attribute"></p>
+<p><label><input type="checkbox" name="decoy" checked> Decoy box</label> <label><input type="checkbox" name="news"> News</label></p>
+<p><label><input type="checkbox" name="decoy-terms"> Decoy terms</label> <label><input type="checkbox" name="terms" checked> Terms</label></p>
+
+<div id="shadow-card"><span>slotted text</span></div>
+<div id="shadow-muted"><span>SECRET slotted</span></div>
+<div id="shadow-gone" class="gone"></div>
+
+<div class="gone"><div class="contents" id="contents-gone">SECRET contents</div></div>
+<div class="contents unseen" id="contents-unseen">SECRET contents unseen</div>
+<div style="position: fixed; top: 0; right: -400px; width: 300px" id="drawer"><p id="in-drawer">SECRET drawer</p><a href="#"><img src="/pixel.svg" alt="" width="10" height="10"></a></div>
+<div class="scroller" style="position: relative"><p>log</p><span id="reader-only" style="position: absolute; left: -9999px">SECRET reader only</span></div>
+<p class="unseen"><img src="/pixel.svg" alt="" width="10" height="10"> <a href="#" id="seen-link" class="seen">seen link</a></p>
+<div class="clip"><div id="wrapper"><div><p class="escape">escaped a wrapper</p></div></div></div>
+
+<p id="far" class="far">far below</p>
+<script>
+const shadow = (id, html) => { document.getElementById(id).attachShadow({mode: 'open'}).innerHTML = html; };
+shadow('shadow-card', '<b>Shadow title</b> <slot></slot>');
+shadow('shadow-muted', '<div style="display: none"><slot></slot></div><p>muted card</p>');
+// Only on `/read?gone`: WebDriver reads this text, though nothing shows it.
+if (location.search === '?gone') shadow('shadow-gone', '<b>SECRET shadow</b>');
+document.getElementById('name').value = 'typed by the page';
+document.getElementById('country').value = 'ee';
+document.querySelector('[name=news]').checked = true;
+document.querySelector('[name=terms]').checked = false;
+</script>
+</body>
+</html>

@@ -54,14 +54,26 @@ fn lookup(st: &mut CdpState) -> Value {
     json!({"result": {"type": "object", "subtype": "node", "objectId": "element-1"}})
 }
 
-/// A function run on an element: whether it is on the page, or the attribute
-/// as `[value]`, `null` when the element has left the page.
+/// A function run on an element: whether it is on the page, or what was asked
+/// about it as `[value]`, `null` when the element has left the page.
 fn call_on(st: &CdpState, params: &Value) -> Value {
     let removed = st.stale == Some(Stale::Removed);
-    let value = match params.get("arguments") {
-        None => json!(!removed),
-        Some(_) if removed => Value::Null,
-        Some(_) => json!([st.attribute]),
+    let asked = params["functionDeclaration"].as_str().unwrap_or("");
+    let is = |name: &str| asked.starts_with(&format!("function {name}("));
+    let value = if asked.starts_with("function() {") {
+        json!(!removed)
+    } else if removed {
+        Value::Null
+    } else if is("readText") {
+        json!([st.found.text])
+    } else if is("isDisplayed") {
+        json!([st.found.displayed])
+    } else if is("isSelected") {
+        json!([st.found.selected])
+    } else if is("readProperty") {
+        json!([st.found.value])
+    } else {
+        json!([st.attribute])
     };
     json!({"result": {"type": "object", "value": value}})
 }
@@ -126,7 +138,7 @@ pub(super) fn answer(
         "Runtime.evaluate" => match params["expression"].as_str().unwrap_or("") {
             "location.href" => value(Some(&st.url)),
             "document.title" => value(Some(&st.title)),
-            "document.body ? document.body.innerText : null" => value(st.text.as_deref()),
+            text if text.starts_with("document.body ? ") => value(st.text.as_deref()),
             _ => json!({"result": {"type": "undefined"}}),
         },
         // Obscura numbers the document's node 0.

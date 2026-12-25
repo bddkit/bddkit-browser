@@ -148,6 +148,18 @@ async fn xpath() -> Html<String> {
     Html(include_str!("static/xpath.html").replace("{{rows}}", &rows))
 }
 
+async fn read() -> Html<&'static str> {
+    Html(include_str!("static/read.html"))
+}
+
+/// An image of the reading page, so it has a size on every engine.
+async fn pixel() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "image/svg+xml")],
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#,
+    )
+}
+
 async fn profile_page() -> Html<&'static str> {
     Html(page("profile"))
 }
@@ -209,6 +221,8 @@ fn router() -> Router {
         .route("/profile", get(profile_page).post(save_profile))
         .route("/broken", get(broken))
         .route("/xpath", get(xpath))
+        .route("/read", get(read))
+        .route("/pixel.svg", get(pixel))
         .route("/live", get(live))
         .route("/ws", get(ws))
         .with_state(Arc::new(App::default()))

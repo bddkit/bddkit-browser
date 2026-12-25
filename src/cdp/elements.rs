@@ -10,6 +10,12 @@ use crate::backend::{Element, Error, Strategy};
 /// Our own `XPath`, because Obscura's answers with the wrong element.
 const XPATH: &str = include_str!("xpath.js");
 
+/// `displayed(element)`, by `WebDriver`'s rules.
+const VISIBLE: &str = include_str!("visible.js");
+
+/// `textOf(element)`, the text as rendered; it asks `displayed` of `VISIBLE`.
+const TEXT: &str = include_str!("text.js");
+
 /// The group of every handle, released together at a scenario's reset.
 const HANDLES: &str = "bddkit";
 
@@ -23,6 +29,18 @@ const ATTRIBUTE: &str = "function(name) {
   const booleans = ['allowfullscreen', 'allowpaymentrequest', 'async', 'autofocus', 'autoplay', 'checked', 'compact', 'complete', 'controls', 'declare', 'default', 'defaultchecked', 'defaultselected', 'defer', 'disabled', 'ended', 'formnovalidate', 'hidden', 'indeterminate', 'iscontenteditable', 'ismap', 'itemscope', 'loop', 'multiple', 'muted', 'nohref', 'nomodule', 'noresize', 'noshade', 'novalidate', 'nowrap', 'open', 'paused', 'playsinline', 'pubdate', 'readonly', 'required', 'reversed', 'scoped', 'seamless', 'seeking', 'selected', 'truespeed', 'willvalidate'];
   if (booleans.includes(name.toLowerCase())) return [this.hasAttribute(name) ? 'true' : null];
   return [this.getAttribute(name)];
+}";
+
+/// `WebDriver`'s "Is Element Selected".
+const SELECTED: &str = "function isSelected() {
+  if (!this.isConnected) return null;
+  if (this.localName === 'option') return [this.selected];
+  return [this.localName === 'input' && ['checkbox', 'radio'].includes(this.type) && this.checked];
+}";
+
+/// The live property, not the attribute.
+const PROPERTY: &str = "function readProperty(name) {
+  return this.isConnected ? [this[name] ?? null] : null;
 }";
 
 const CONNECTED: &str = "function() { return this.isConnected; }";
@@ -149,6 +167,62 @@ impl Cdp {
         // Throws: `found` reads an exception the same way.
         found(&reply)?;
         Ok(reply["result"]["value"].take())
+    }
+
+    /// What `declaration` says about `element`: it answers `[value]`, or
+    /// `null` for a removed element, which Obscura still answers for.
+    fn read(
+        &self,
+        element: &Element,
+        doing: &str,
+        declaration: &str,
+        arguments: &[Value],
+    ) -> Result<Value, Error> {
+        let arguments: Vec<Value> = arguments.iter().map(|a| json!({"value": a})).collect();
+        let params = json!({"functionDeclaration": declaration, "arguments": arguments});
+        match self.on_element(element, doing, params)?.get_mut(0) {
+            Some(value) => Ok(value.take()),
+            None => Err(Error::Failed(format!("{doing}: {STALE}"))),
+        }
+    }
+
+    /// The text as rendered; `""` for an element that is not displayed.
+    pub fn text(&self, element: &Element) -> Result<String, Error> {
+        let declaration = format!(
+            "function readText() {{ if (!this.isConnected) return null;\n{VISIBLE}\n{TEXT}\nreturn [textOf(this)]; }}"
+        );
+        let text = self.read(element, "reading the text", &declaration, &[])?;
+        Ok(text.as_str().unwrap_or_default().to_string())
+    }
+
+    /// The text of the body as rendered; `None` when there is no body.
+    pub fn page_text(&self) -> Result<Option<String>, String> {
+        let text = self.evaluate(&format!(
+            "document.body ? (function readText() {{\n{VISIBLE}\n{TEXT}\nreturn textOf(this); }}).call(document.body) : null"
+        ))?;
+        match text {
+            Value::Null => Ok(None),
+            Value::String(text) => Ok(Some(text)),
+            other => Err(format!("Runtime.evaluate: the text of the page is {other}")),
+        }
+    }
+
+    pub fn displayed(&self, element: &Element) -> Result<bool, Error> {
+        let declaration = format!(
+            "function isDisplayed() {{ if (!this.isConnected) return null;\n{VISIBLE}\nreturn [displayed(this)]; }}"
+        );
+        let doing = "checking that the element is visible";
+        Ok(self.read(element, doing, &declaration, &[])? == true)
+    }
+
+    pub fn selected(&self, element: &Element) -> Result<bool, Error> {
+        let doing = "checking that the element is selected";
+        Ok(self.read(element, doing, SELECTED, &[])? == true)
+    }
+
+    pub fn property(&self, element: &Element, name: &str) -> Result<Value, Error> {
+        let doing = format!("reading the property {name:?}");
+        self.read(element, &doing, PROPERTY, &[json!(name)])
     }
 
     /// The attribute, not the property; a boolean one that is present reads

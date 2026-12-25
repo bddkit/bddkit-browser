@@ -90,11 +90,11 @@ impl From<backend::Error> for Fail {
 
 pub fn route(instance: &Instance, index: u32, req: &Request) -> String {
     instance.backend.set_debug(req.ctx.debug);
-    // A CDP session runs navigation, the page assertions, reading an attribute
-    // and the DOM dumps. The rest is refused before anything is asked of the
+    // A CDP session runs navigation, the assertions, reading an element's text
+    // or attribute and the DOM dumps. The rest is refused before anything is asked of the
     // browser: the console and network steps only read the buffers, so "no
     // console errors" would pass on a page nobody read.
-    if instance.backend.is_cdp() && !matches!(index, 0 | 1 | 13 | 15..=18 | 32 | 33) {
+    if instance.backend.is_cdp() && !matches!(index, 0 | 1 | 12 | 13 | 15..=25 | 32 | 33) {
         let last: Vec<_> = instance.backend.last_exchange().into_iter().collect();
         let reason = format!("step {index} is not supported on obscura yet");
         return reply::fatal(&reason, &last);
