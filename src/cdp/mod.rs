@@ -5,6 +5,7 @@ mod click;
 mod connection;
 mod elements;
 mod events;
+mod fill;
 #[cfg(test)]
 mod tests;
 

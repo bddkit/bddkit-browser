@@ -149,11 +149,6 @@ Feature: failures on purpose, one scenario for each step that can fail on Obscur
     Given I am on "/click"
     When I check "Nobody"
 
-  @option
-  Scenario: an option is chosen, not clicked
-    Given I am on "/read"
-    When I click on "#country option[value=ee]"
-
   @modal
   Scenario: a link behind a modal dialog
     Given I am on "/click?dialog"
@@ -163,3 +158,63 @@ Feature: failures on purpose, one scenario for each step that can fail on Obscur
   Scenario: a button in an inert form
     Given I am on "/click?inert"
     When I press "Send form"
+
+  @fill-disabled
+  Scenario: a disabled field
+    Given I am on "/fill"
+    When I fill in "disabled" with "x"
+
+  @fill-fieldset
+  Scenario: a field of a disabled fieldset
+    Given I am on "/fill"
+    When I fill in "in-fieldset" with "x"
+
+  @fill-readonly
+  Scenario: a read-only field
+    Given I am on "/fill"
+    When I fill in "read-only" with "x"
+
+  @fill-hidden
+  Scenario: a hidden field
+    Given I am on "/fill"
+    When I fill in "hidden-field" with "x"
+
+  @fill-checkbox
+  Scenario: a checkbox filled in
+    Given I am on "/fill"
+    When I fill in "box" with "x"
+
+  @fill-editable
+  Scenario: a contenteditable
+    Given I am on "/fill"
+    When I fill in "#rich" with "x"
+
+  @no-option
+  Scenario: an option that is not there
+    Given I am on "/fill"
+    When I select "Nope" from "options"
+
+  @option-disabled
+  Scenario: a disabled option
+    Given I am on "/fill"
+    When I select "Off" from "options"
+
+  @group-disabled
+  Scenario: an option of a disabled group
+    Given I am on "/fill"
+    When I select "Grouped" from "options"
+
+  @select-disabled
+  Scenario: a disabled select
+    Given I am on "/fill"
+    When I select "Two" from "disabled-select"
+
+  @select-hidden
+  Scenario: a hidden select
+    Given I am on "/fill"
+    When I select "Two" from "hidden-select"
+
+  @not-a-file
+  Scenario: a file attached to a text field
+    Given I am on "/fill"
+    When I attach the file "/etc/hosts" to "keys"

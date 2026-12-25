@@ -43,10 +43,10 @@ const PROPERTY: &str = "function readProperty(name) {
   return this.isConnected ? [this[name] ?? null] : null;
 }";
 
-const CONNECTED: &str = "function() { return this.isConnected; }";
+pub(super) const CONNECTED: &str = "function() { return this.isConnected; }";
 
 /// What a command about a handle that means nothing any more reads as.
-fn element_error(doing: &str, error: String) -> Error {
+pub(super) fn element_error(doing: &str, error: String) -> Error {
     if error.contains("Could not find object with given id") {
         Error::Failed(format!("{doing}: {STALE}"))
     } else {

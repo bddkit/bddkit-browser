@@ -74,7 +74,7 @@ pub(super) fn run_action(
                 return Err(fatal(format!("{} is not a file", path.display())));
             }
             let e = act(instance, &find::field(&arg(1)))?;
-            s.send_keys(&e, &path.display().to_string())?;
+            s.attach_file(&e, &path.display().to_string())?;
         }
         10 | 11 => {
             let js = if index == 10 {

@@ -784,14 +784,6 @@ fn obscura_fails_to_check_a_missing_field() {
 }
 
 #[test]
-fn obscura_fails_to_click_an_option() {
-    obscura_scenario_fails(
-        "option",
-        "<option> cannot be chosen: not supported on obscura yet",
-    );
-}
-
-#[test]
 fn obscura_fails_to_follow_a_link_behind_a_modal_dialog() {
     obscura_scenario_fails("modal", r#"<a> is covered by <dialog id="modal">"#);
 }
@@ -799,4 +791,135 @@ fn obscura_fails_to_follow_a_link_behind_a_modal_dialog() {
 #[test]
 fn obscura_fails_to_press_a_button_in_an_inert_form() {
     obscura_scenario_fails("inert", "<button> is inside an inert <form>");
+}
+
+/// A refused field got no event at all: the checks come before the clear.
+fn nothing_is_typed(failed: Option<(String, String)>) {
+    if let Some((_, dom)) = failed {
+        assert!(dom.contains(">decoys[]<"), "{dom}");
+    }
+}
+
+/// Runs `files` of `tests/features` on Chrome.
+fn passes_on_chrome(name: &str, files: &[&str]) {
+    let bin = require_stand!();
+    let site = start_site();
+    let dir = project(name, &site, &negatives(), files);
+    let (code, output) = bddkit(&bin, &dir, &["run"]);
+    assert_eq!(code, Some(0), "{output}");
+}
+
+fn passes_on_obscura(name: &str, file: &str) {
+    let Some((bin, url)) = obscura_stand() else {
+        return;
+    };
+    let site = start_site();
+    let dir = project_obscura(name, &site, &url, file);
+    let (code, output) = bddkit(&bin, &dir, &["run"]);
+    assert_eq!(code, Some(0), "{output}");
+}
+
+#[test]
+fn filling_a_form_passes_on_chrome() {
+    passes_on_chrome("fill-chrome", &["fill.feature", "fill_chrome.feature"]);
+}
+
+#[test]
+fn filling_a_form_passes_on_obscura() {
+    passes_on_obscura("fill-obscura", "fill.feature");
+}
+
+#[test]
+fn the_obscura_only_ways_of_filling_a_form_pass() {
+    passes_on_obscura("fill-only-obscura", "fill_obscura.feature");
+}
+
+#[test]
+fn obscura_fails_to_fill_a_disabled_field() {
+    nothing_is_typed(obscura_scenario_fails(
+        "fill-disabled",
+        r#"cannot fill in <input id="disabled">: it is disabled"#,
+    ));
+}
+
+#[test]
+fn obscura_fails_to_fill_a_field_of_a_disabled_fieldset() {
+    nothing_is_typed(obscura_scenario_fails(
+        "fill-fieldset",
+        r#"cannot fill in <input id="in-fieldset">: it is disabled"#,
+    ));
+}
+
+#[test]
+fn obscura_fails_to_fill_a_read_only_field() {
+    nothing_is_typed(obscura_scenario_fails(
+        "fill-readonly",
+        r#"cannot fill in <input id="read-only">: it is read-only"#,
+    ));
+}
+
+#[test]
+fn obscura_fails_to_fill_a_hidden_field() {
+    nothing_is_typed(obscura_scenario_fails(
+        "fill-hidden",
+        r#"cannot fill in <input id="hidden-field" class="gone">: it is not displayed"#,
+    ));
+}
+
+#[test]
+fn obscura_fails_to_fill_in_a_checkbox() {
+    obscura_scenario_fails(
+        "fill-checkbox",
+        r#"cannot fill in <input id="box">: it is a checkbox, which takes no text"#,
+    );
+}
+
+#[test]
+fn obscura_fails_to_fill_a_contenteditable() {
+    obscura_scenario_fails(
+        "fill-editable",
+        r#"cannot fill in <div id="rich">: typing into a contenteditable is not supported on obscura"#,
+    );
+}
+
+#[test]
+fn obscura_fails_to_select_a_missing_option() {
+    obscura_scenario_fails("no-option", r#"no option "Nope" in field "options""#);
+}
+
+#[test]
+fn obscura_fails_to_select_a_disabled_option() {
+    obscura_scenario_fails(
+        "option-disabled",
+        r#"cannot select from <select id="options">: the option is disabled"#,
+    );
+}
+
+#[test]
+fn obscura_fails_to_select_an_option_of_a_disabled_group() {
+    obscura_scenario_fails(
+        "group-disabled",
+        r#"cannot select from <select id="options">: the option is disabled"#,
+    );
+}
+
+#[test]
+fn obscura_fails_to_select_from_a_disabled_select() {
+    obscura_scenario_fails(
+        "select-disabled",
+        r#"cannot select from <select id="disabled-select">: it is disabled"#,
+    );
+}
+
+#[test]
+fn obscura_fails_to_select_from_a_hidden_select() {
+    obscura_scenario_fails(
+        "select-hidden",
+        r#"cannot select from <select id="hidden-select" class="gone">: it is not displayed"#,
+    );
+}
+
+#[test]
+fn obscura_fails_to_attach_a_file_to_a_text_field() {
+    obscura_scenario_fails("not-a-file", "Node is not a file input element");
 }

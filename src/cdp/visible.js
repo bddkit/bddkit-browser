@@ -1,8 +1,10 @@
 // `WebDriver`'s visibility, with the Selenium `is-displayed` atom as the
-// reference. Declares `css(element, property)` and `displayed(element)`. It is sent
+// reference. Declares `css(element, property)` and `displayed(element)`, and for
+// the steps that act on an element `tag` and `isDisabled`. It is sent
 // inside one function call, so both caches live for one look at the page.
 
-// `click.js` turns it off: what `opacity: 0` hides is still clicked.
+// `click.js` and `fill.js` turn it off: what `opacity: 0` hides is still clicked
+// and typed into.
 let opacityHides = true;
 
 // One `getComputedStyle` per element: on Obscura it is the dear part.
@@ -30,6 +32,19 @@ const childrenOf = (e) => {
 };
 // Up, out of a shadow tree too.
 const parentOf = (e) => e.parentElement || (e.parentNode && e.parentNode.host) || null;
+
+const attributeOf = (e, name) => (e.getAttribute(name) ? ` ${name}="${e.getAttribute(name)}"` : '');
+// How an error names an element.
+const tag = (e) => `<${e.localName}${attributeOf(e, 'id')}${attributeOf(e, 'class')}>`;
+
+// `:disabled` on 0.2.9 misses a `fieldset`, so the walk is ours.
+const offByFieldset = (n) => {
+  for (let parent = n.parentElement; parent; n = parent, parent = parent.parentElement) {
+    if (parent.localName === 'fieldset' && parent.hasAttribute('disabled') && n !== [...parent.children].find((c) => c.localName === 'legend')) return true;
+  }
+  return false;
+};
+const isDisabled = (control) => control.hasAttribute('disabled') || offByFieldset(control);
 
 const hasText = (e) => childrenOf(e).some((n) => n.nodeType === Node.TEXT_NODE && /\S/.test(n.nodeValue));
 

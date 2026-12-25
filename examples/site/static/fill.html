@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Filling in — bddkit demo</title>
+<!-- What the typing, select and file steps act on. A decoy stands before each field a scenario looks for; `#decoys` names every decoy that got an event. A handler writes what it saw into the element after its field. -->
+<style>
+.gone { display: none; }
+.faded { opacity: 0; }
+</style>
+</head>
+<body>
+<h1>Filling in</h1>
+<p id="decoys">decoys[]</p>
+<p data-value="first&#10;second" data-enter="ann&#10;" data-two="ab&#10;cd" id="source">source</p>
+
+<p><input class="decoy" id="keys-decoy"><input id="keys"> <span id="keys-out"></span></p>
+<p><input class="decoy" id="changed-decoy"><input id="changed"> <span id="changed-out"></span></p>
+<p><input class="decoy" id="tracked-decoy" value="old"><input id="tracked" value="old"> <span id="tracked-out">state[old]</span></p>
+<p><textarea class="decoy" id="tracked-area-decoy">old</textarea><textarea id="tracked-area">old</textarea> <span id="tracked-area-out">state[old]</span></p>
+<p><textarea class="decoy" id="lines-decoy"></textarea><textarea id="lines">old</textarea> <span id="lines-out"></span></p>
+<p><input class="decoy" id="old-decoy" value="old"><input id="old" value="old"></p>
+<p><input class="decoy" id="unicode-decoy"><input id="unicode"></p>
+<p><input class="decoy" id="number-decoy" type="number"><input id="number" type="number"></p>
+<p><input class="decoy" id="date-decoy" type="date"><input id="date" type="date"></p>
+<p><input class="decoy faded" id="faded-decoy"><input id="faded" class="faded"></p>
+
+<p><input class="decoy" id="code-decoy"><input id="code"></p>
+<p><textarea class="decoy" id="ask-decoy"></textarea><textarea id="ask"></textarea></p>
+<p><input class="decoy" id="blurs-decoy"><input id="blurs" value="old"></p>
+
+<form method="get" action="/fill"><input class="decoy" id="sent-decoy"><input id="sent" name="sent"><button class="gone">Send</button></form>
+<form id="chat-form"><input class="decoy" id="chat-decoy"><input id="chat"><button class="gone">Send</button> <span id="chat-out"></span></form>
+
+<p><select class="decoy" id="colour-decoy"><option>None</option><option value="g">Green</option></select><select id="colour"><option>None</option><option value="r">Red</option><option value="g">Green</option></select> <span id="colour-out"></span></p>
+<p><select class="decoy" id="size-decoy"><option>None</option><option value="l">Large</option></select><select id="size"><optgroup label="Shirts"><option>None</option><option value="m">Medium</option></optgroup><optgroup label="Hats"><option value="l">Large</option></optgroup></select></p>
+<p><select class="decoy" id="tracked-select-decoy"><option>A</option><option>B</option></select><select id="tracked-select"><option>A</option><option>B</option></select> <span id="tracked-select-out">state[A]</span></p>
+<p><select class="decoy" id="many-decoy" multiple><option>A</option><option>B</option><option>C</option></select><select id="many" multiple><option>A</option><option>B</option><option>C</option></select> <span id="many-out"></span></p>
+<p><select class="decoy" id="jump-decoy"><option>Stay</option><option>Go</option></select><select id="jump"><option>Stay</option><option>Go</option></select></p>
+
+<p><input class="decoy" id="file-decoy" type="file"><input id="file" type="file"> <span id="file-out"></span></p>
+<p><input class="decoy" id="hidden-file-decoy" type="file"><input id="hidden-file" type="file" class="gone"> <span id="hidden-file-out"></span></p>
+
+<!-- What a step refuses. -->
+<p><input id="disabled" value="kept" disabled><input id="read-only" value="kept" readonly><input id="hidden-field" value="kept" class="gone"></p>
+<fieldset disabled><legend>Off</legend><input id="in-fieldset" value="kept"></fieldset>
+<p><input id="box" type="CHECKBOX"></p>
+<div id="rich" contenteditable="true">rich text</div>
+<p><select id="options"><option>One</option><option disabled>Off</option><optgroup label="Off" disabled><option>Grouped</option></optgroup></select><select id="disabled-select" disabled><option>One</option><option>Two</option></select><select id="hidden-select" class="gone"><option>One</option><option>Two</option></select></p>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const touched = [];
+  // A refused field counts as a decoy: nothing may be typed or cleared there.
+  const refused = ['disabled', 'in-fieldset', 'read-only', 'hidden-field'];
+  for (const type of ['keydown', 'input', 'change']) {
+    document.addEventListener(type, (e) => {
+      if ((e.target.classList.contains('decoy') || refused.includes(e.target.id)) && !touched.includes(e.target.id)) {
+        touched.push(e.target.id);
+        $('decoys').textContent = `decoys[${touched.join(' ')}]`;
+      }
+    });
+  }
+
+  const seen = [];
+  $('keys').addEventListener('keyup', (e) => {
+    seen.push(`${e.key}/${e.keyCode}`);
+    $('keys-out').textContent = `seen[${e.target.value}] ${seen.join(' ')}`;
+  });
+  $('changed').addEventListener('change', (e) => { $('changed-out').textContent += `change[${e.target.value}] `; });
+  $('lines').addEventListener('change', (e) => { $('lines-out').textContent = `change[${e.target.value.split('\n').join('|')}]`; });
+
+  // As React tracks a field: a setter of its own on the element remembers the
+  // value, and an `input` event that changes nothing it knows of is ignored.
+  // The setter it wraps is the first one up the prototype chain.
+  const track = (field) => {
+    let above = Object.getPrototypeOf(field);
+    while (!Object.getOwnPropertyDescriptor(above, 'value')?.set) above = Object.getPrototypeOf(above);
+    const native = Object.getOwnPropertyDescriptor(above, 'value');
+    let known = field.value;
+    Object.defineProperty(field, 'value', {
+      configurable: true,
+      get() { return native.get.call(this); },
+      set(value) { known = String(value); native.set.call(this, value); },
+    });
+    field.addEventListener('input', () => {
+      if (field.value === known) return;
+      known = field.value;
+      $(`${field.id}-out`).textContent = `state[${known}]`;
+    });
+  };
+  track($('tracked'));
+  track($('tracked-area'));
+  // As React drives a `select`: the chosen option is set on the option itself.
+  $('tracked-select').options[0].selected = true;
+  $('tracked-select').addEventListener('change', (e) => { $('tracked-select-out').textContent = `state[${e.target.value}]`; });
+
+  // A field that leaves the page with its last character, one that does on
+  // Enter, and one that drops the focus when it is emptied.
+  $('code').addEventListener('input', (e) => { if (e.target.value.length === 6) location.href = `/fill?code=${e.target.value}`; });
+  $('ask').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    location.href = `/fill?asked=${e.target.value}`;
+  });
+  $('blurs').addEventListener('input', (e) => { if (!e.target.value) e.target.blur(); });
+
+  $('chat-form').addEventListener('submit', (e) => { e.preventDefault(); $('chat-out').textContent += 'submit '; });
+  $('chat').addEventListener('change', (e) => { $('chat-out').textContent += `change[${e.target.value}] `; });
+
+  for (const type of ['input', 'change']) {
+    $('colour').addEventListener(type, (e) => { $('colour-out').textContent += `${type}[${e.target.value}] `; });
+  }
+  $('many').addEventListener('change', (e) => { $('many-out').textContent = `chosen[${[...e.target.options].filter((o) => o.selected).map((o) => o.text).join(' ')}]`; });
+  $('jump').addEventListener('change', () => { location.href = '/fill?jumped=go'; });
+  for (const id of ['file', 'hidden-file']) {
+    $(id).addEventListener('change', (e) => { $(`${id}-out`).textContent = `file[${[...e.target.files].map((f) => f.name).join(' ')}]`; });
+  }
+</script>
+</body>
+</html>

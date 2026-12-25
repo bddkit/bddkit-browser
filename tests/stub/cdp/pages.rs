@@ -60,12 +60,22 @@ fn call_on(st: &CdpState, params: &Value) -> Value {
     let removed = st.stale == Some(Stale::Removed);
     let asked = params["functionDeclaration"].as_str().unwrap_or("");
     let is = |name: &str| asked.starts_with(&format!("function {name}("));
+    // The option looked up inside a select.
+    if asked.starts_with("function(value) {") {
+        return json!({"result": {"type": "object", "subtype": "node", "objectId": "option-1"}});
+    }
     let value = if asked.starts_with("function() {") {
         json!(!removed)
     } else if removed {
         Value::Null
     } else if is("aimClick") {
         json!([st.found.aim])
+    } else if is("clearField") {
+        json!([st.found.field])
+    } else if is("focusField") {
+        json!([st.found.field["textarea"] == true])
+    } else if is("sendChange") {
+        json!([true])
     } else if is("readText") {
         json!([st.found.text])
     } else if is("isDisplayed") {
@@ -160,6 +170,10 @@ pub(super) fn answer(
             json!({})
         }
         "DOM.querySelector" => json!({"nodeId": 0}),
+        "DOM.setFileInputFiles" if st.file_refusal.is_some() => {
+            refusal = st.file_refusal;
+            json!({})
+        }
         _ => json!({}),
     };
     (result, before, after, refusal)

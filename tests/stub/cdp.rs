@@ -13,6 +13,7 @@ use axum::response::{IntoResponse, Response};
 use super::*;
 
 mod click;
+mod fill;
 mod find;
 mod pages;
 mod read;
@@ -44,6 +45,8 @@ pub struct CdpState {
     pub bad_xpath: bool,
     /// `querySelector` finds nothing and `DOM.querySelector` refuses.
     pub bad_css: bool,
+    /// `setFileInputFiles` is refused with this message.
+    pub file_refusal: Option<&'static str>,
     /// The found element is gone by the time it is used.
     pub stale: Option<Stale>,
     /// The attribute the found element has, if any.
@@ -76,6 +79,8 @@ pub struct Found {
     pub selected: bool,
     /// What the look before a click answers.
     pub aim: Value,
+    /// What the look before typing answers.
+    pub field: Value,
     /// The handle is dead when the style is to be put back.
     pub gone_after_click: bool,
 }
@@ -548,6 +553,9 @@ fn an_unsupported_step_fails_fatal_and_sends_nothing() {
         CLICK_ON,
         CHECK,
         UNCHECK,
+        FILL_IN,
+        SELECT,
+        ATTACH,
     ];
     for index in (0..count).filter(|i| !supported.contains(i)) {
         let r = dispatch(handle, index, &["1", "2", "3"], Some("doc"), dir.path());

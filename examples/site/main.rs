@@ -164,6 +164,10 @@ async fn click() -> Html<&'static str> {
     Html(include_str!("static/click.html"))
 }
 
+async fn fill() -> Html<&'static str> {
+    Html(include_str!("static/fill.html"))
+}
+
 /// A page that takes a second to answer: a click has to wait for it.
 async fn slow() -> Html<&'static str> {
     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
@@ -234,6 +238,7 @@ fn router() -> Router {
         .route("/read", get(read))
         .route("/pixel.svg", get(pixel))
         .route("/click", get(click))
+        .route("/fill", get(fill))
         .route("/slow", get(slow))
         .route("/live", get(live))
         .route("/ws", get(ws))

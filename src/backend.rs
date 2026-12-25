@@ -361,11 +361,25 @@ impl Backend {
     }
 
     pub fn clear(&self, element: &Element) -> Result<(), Error> {
-        Ok(self.webdriver()?.session.clear(element)?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.clear(element)?),
+            Self::Cdp(c) => c.clear(element),
+        }
     }
 
     pub fn send_keys(&self, element: &Element, text: &str) -> Result<(), Error> {
-        Ok(self.webdriver()?.session.send_keys(element, text)?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.send_keys(element, text)?),
+            Self::Cdp(c) => c.send_keys(element, text),
+        }
+    }
+
+    /// Puts the file at `path` into a file input.
+    pub fn attach_file(&self, element: &Element, path: &str) -> Result<(), Error> {
+        match self {
+            Self::WebDriver(w) => Ok(w.session.send_keys(element, path)?),
+            Self::Cdp(c) => c.attach_file(element, path),
+        }
     }
 
     /// The text as rendered.
