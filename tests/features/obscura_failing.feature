@@ -103,3 +103,63 @@ Feature: failures on purpose, one scenario for each step that can fail on Obscur
   Scenario: the shadow tree of a host that is not displayed
     Given I am on "/read?gone"
     Then the "#shadow-gone" element should contain "SECRET"
+
+  @step2
+  Scenario: a link without a box under a banner
+    Given I am on "/click"
+    When I follow "Boxless under the banner"
+
+  @step3
+  Scenario: a button under a banner
+    Given I am on "/click"
+    When I press "Under the banner"
+
+  @step4
+  Scenario: an element without a size
+    Given I am on "/click"
+    When I click on "#zero"
+
+  @step7
+  Scenario: ticking a hidden checkbox
+    Given I am on "/click"
+    When I check "hidden-box"
+
+  @step8
+  Scenario: unticking a hidden checkbox
+    Given I am on "/click"
+    When I uncheck "hidden-ticked"
+
+  @not-shown
+  Scenario: a button that is not displayed
+    Given I am on "/click"
+    When I press "Not shown"
+
+  @no-link
+  Scenario: a link that is not there
+    Given I am on "/click"
+    When I follow "Nowhere"
+
+  @no-button
+  Scenario: a button that is not there
+    Given I am on "/click"
+    When I press "Nothing"
+
+  @no-field
+  Scenario: a field that is not there
+    Given I am on "/click"
+    When I check "Nobody"
+
+  @option
+  Scenario: an option is chosen, not clicked
+    Given I am on "/read"
+    When I click on "#country option[value=ee]"
+
+  @modal
+  Scenario: a link behind a modal dialog
+    Given I am on "/click?dialog"
+    When I follow "Plain link"
+
+  @inert
+  Scenario: a button in an inert form
+    Given I am on "/click?inert"
+    When I press "Send form"

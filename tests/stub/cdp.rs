@@ -12,6 +12,7 @@ use axum::response::{IntoResponse, Response};
 
 use super::*;
 
+mod click;
 mod find;
 mod pages;
 mod read;
@@ -73,6 +74,10 @@ pub struct Found {
     pub value: &'static str,
     pub displayed: bool,
     pub selected: bool,
+    /// What the look before a click answers.
+    pub aim: Value,
+    /// The handle is dead when the style is to be put back.
+    pub gone_after_click: bool,
 }
 
 type Cdp = Arc<Mutex<CdpState>>;
@@ -538,6 +543,11 @@ fn an_unsupported_step_fails_fatal_and_sends_nothing() {
         FIELD_CONTAINS,
         CHECKED,
         UNCHECKED,
+        FOLLOW,
+        PRESS,
+        CLICK_ON,
+        CHECK,
+        UNCHECK,
     ];
     for index in (0..count).filter(|i| !supported.contains(i)) {
         let r = dispatch(handle, index, &["1", "2", "3"], Some("doc"), dir.path());

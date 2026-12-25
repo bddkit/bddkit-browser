@@ -1,6 +1,7 @@
 //! The Chrome `DevTools` Protocol: one socket, one isolated browser context and
 //! one page in it, per instance.
 
+mod click;
 mod connection;
 mod elements;
 mod events;

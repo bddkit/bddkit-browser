@@ -11,7 +11,7 @@ use crate::backend::{Element, Error, Strategy};
 const XPATH: &str = include_str!("xpath.js");
 
 /// `displayed(element)`, by `WebDriver`'s rules.
-const VISIBLE: &str = include_str!("visible.js");
+pub(super) const VISIBLE: &str = include_str!("visible.js");
 
 /// `textOf(element)`, the text as rendered; it asks `displayed` of `VISIBLE`.
 const TEXT: &str = include_str!("text.js");
@@ -19,7 +19,7 @@ const TEXT: &str = include_str!("text.js");
 /// The group of every handle, released together at a scenario's reset.
 const HANDLES: &str = "bddkit";
 
-const STALE: &str = "stale element: it is no longer on the page";
+pub(super) const STALE: &str = "stale element: it is no longer on the page";
 
 /// `WebDriver`'s "Get Element Attribute", as `[value]`; `null` for a removed
 /// element, which Obscura still answers for. The boolean names are those
@@ -153,7 +153,7 @@ impl Cdp {
     }
 
     /// The value of `function` run on `element`.
-    fn on_element(
+    pub(super) fn on_element(
         &self,
         element: &Element,
         doing: &str,
@@ -171,7 +171,7 @@ impl Cdp {
 
     /// What `declaration` says about `element`: it answers `[value]`, or
     /// `null` for a removed element, which Obscura still answers for.
-    fn read(
+    pub(super) fn read(
         &self,
         element: &Element,
         doing: &str,

@@ -2,6 +2,9 @@
 // reference. Declares `css(element, property)` and `displayed(element)`. It is sent
 // inside one function call, so both caches live for one look at the page.
 
+// `click.js` turns it off: what `opacity: 0` hides is still clicked.
+let opacityHides = true;
+
 // One `getComputedStyle` per element: on Obscura it is the dear part.
 const styles = new Map();
 const css = (e, property) => {
@@ -131,8 +134,8 @@ const isShown = (e) => {
     if (css(e, 'visibility') !== 'visible') return false;
     let around = parentOf(e);
     while (around && css(around, 'display') === 'contents') around = parentOf(around);
-    if (around && !around.checkVisibility({opacityProperty: true})) return false;
-  } else if (!e.checkVisibility({visibilityProperty: true, opacityProperty: true})) return false;
+    if (around && !around.checkVisibility({opacityProperty: opacityHides})) return false;
+  } else if (!e.checkVisibility({visibilityProperty: true, opacityProperty: opacityHides})) return false;
   if (e.getClientRects().length) return hasRoom(e);
   // Obscura gives no box to some visible elements, a link beside an image for
   // one, and no browser gives one to `display: contents`. The size and
