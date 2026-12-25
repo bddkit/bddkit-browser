@@ -206,10 +206,11 @@ impl Connection {
         if let Some(session) = session {
             request["sessionId"] = json!(session);
         }
-        let reply = self.exchange(id, &request.to_string());
+        let request = request.to_string();
+        let reply = self.exchange(id, &request, &traced(method, id, &request));
         *lock(&self.last) = Some(Exchange {
             method: method.to_string(),
-            params: params.clone(),
+            params: shown(method, params),
             outcome: reply.clone(),
         });
         let mut reply = reply.map_err(|e| format!("{method}: {e}"))?;
@@ -220,14 +221,14 @@ impl Connection {
         Ok(reply["result"].take())
     }
 
-    fn exchange(&self, id: u64, request: &str) -> Result<Value, String> {
+    fn exchange(&self, id: u64, request: &str, trace: &str) -> Result<Value, String> {
         let (sender, reply) = mpsc::channel();
         lock(&self.shared.pending)
             .as_mut()
             .map_err(|e| e.clone())?
             .insert(id, sender);
         if self.shared.debug.load(Ordering::Relaxed) {
-            eprintln!("[browser] cdp > {}", truncate(request));
+            eprintln!("[browser] cdp > {}", truncate(trace));
         }
         let sent = lock(&self.writer).send(Message::Text(request.into()));
         if let Err(e) = sent {
@@ -262,6 +263,25 @@ impl Connection {
 impl Drop for Connection {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+/// A key event carries one typed character, of a password too, and no filter
+/// that looks for the value can see it: its params are never shown.
+fn shown(method: &str, params: &Value) -> Value {
+    if method == "Input.dispatchKeyEvent" {
+        Value::Null
+    } else {
+        params.clone()
+    }
+}
+
+/// The debug trace of the command `request` serializes.
+fn traced(method: &str, id: u64, request: &str) -> String {
+    if method == "Input.dispatchKeyEvent" {
+        json!({"id": id, "method": method}).to_string()
+    } else {
+        request.to_string()
     }
 }
 
@@ -333,5 +353,24 @@ fn forward_load(shared: &Shared, event: &Value) {
             frame: text("frameId"),
             loader: text("loaderId"),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_typed_character_is_neither_traced_nor_kept_for_a_dump() {
+        let key = "Input.dispatchKeyEvent";
+        let params = json!({"type": "keyDown", "key": "H", "text": "H"});
+        let request = json!({"id": 7, "method": key, "params": params}).to_string();
+        assert_eq!(
+            traced(key, 7, &request),
+            json!({"id": 7, "method": key}).to_string()
+        );
+        assert_eq!(shown(key, &params), Value::Null);
+        assert_eq!(traced("Page.reload", 7, &request), request);
+        assert_eq!(shown("Page.reload", &params), params);
     }
 }

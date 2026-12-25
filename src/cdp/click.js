@@ -2,19 +2,40 @@
 // whether `this` can be clicked, a box for it if it has none, the scroll, the
 // point and what lies on it. It declares nothing `visible.js` has, and runs
 // after it inside one function. It answers `[{x, y}]`, `[{disabled: true}]` or
-// `[{error}]`, each with `restore` when a style was given.
+// `[{error}]`, each with `restore` when a style was given. An `option` is
+// chosen here instead, and answers `[{chosen: true}]` or `[{unselectable}]`.
 
 // `WebDriver` clicks an element that only `opacity: 0` hides, although it
 // reports it as not displayed.
 opacityHides = false;
 const element = this;
-const attribute = (n, name) => (n.getAttribute(name) ? ` ${name}="${n.getAttribute(name)}"` : '');
-const tag = (n) => `<${n.localName}${attribute(n, 'id')}${attribute(n, 'class')}>`;
 const refuse = (why) => [{error: `${tag(element)} ${why}`, restore}];
 let restore = null;
 
-// An option has no box and is chosen, not clicked.
-if (element.localName === 'option' || element.localName === 'optgroup') return refuse('cannot be chosen: not supported on obscura yet');
+// An option has no box on Obscura, so it is not clicked: it is chosen.
+const choose = () => {
+  const select = element.closest('select');
+  if (!select) return refuse('is not in a select');
+  const no = (why) => [{unselectable: `${tag(select)}: ${why}`}];
+  if (isDisabled(select)) return no('it is disabled');
+  if (element.hasAttribute('disabled') || element.closest('optgroup[disabled]')) return no('the option is disabled');
+  if (!displayed(select)) return no('it is not displayed');
+  const at = [...select.options].indexOf(element);
+  // The attribute: 0.2.9 has no `select.multiple`.
+  const multiple = select.hasAttribute('multiple');
+  if (multiple ? element.selected : select.selectedIndex === at) return [{chosen: true}];
+  // Not `selected` in a single select: on 0.2.9 it does not take when another
+  // option was selected that way, as React does.
+  if (multiple) element.selected = true;
+  else select.selectedIndex = at;
+  // Read back before the events: a handler may well move the choice on.
+  if (!element.selected) return no('the option did not take');
+  select.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
+  select.dispatchEvent(new Event('change', {bubbles: true}));
+  return [{chosen: true}];
+};
+if (element.localName === 'option') return choose();
+if (element.localName === 'optgroup') return refuse('is a group of options, which cannot be clicked');
 if (!displayed(element)) return refuse('is not displayed');
 
 // Obscura gives no box to some visible elements, a link beside an image for
@@ -77,14 +98,7 @@ for (const r of [box, ...element.getClientRects()]) {
 if (!point) return refuse(blocker ? `is covered by ${tag(blocker)}` : 'is outside the viewport');
 
 // A disabled control, or what a disabled button holds, gets no events, as on
-// `WebDriver`: Obscura would run its `onclick`. `:disabled` on 0.2.9 misses a
-// `fieldset`, so the walk is ours.
+// `WebDriver`: Obscura would run its `onclick`.
 const control = element.matches('button, input, select, textarea') ? element : element.closest('button');
-const offByFieldset = (n) => {
-  for (let parent = n.parentElement; parent; n = parent, parent = parent.parentElement) {
-    if (parent.localName === 'fieldset' && parent.hasAttribute('disabled') && n !== [...parent.children].find((c) => c.localName === 'legend')) return true;
-  }
-  return false;
-};
-if (control && (control.hasAttribute('disabled') || offByFieldset(control))) return [{disabled: true, restore}];
+if (control && isDisabled(control)) return [{disabled: true, restore}];
 return [{...point, restore}];

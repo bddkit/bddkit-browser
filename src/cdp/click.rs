@@ -33,9 +33,14 @@ impl Cdp {
             "function aimClick() {{ if (!this.isConnected) return null;\n{VISIBLE}\n{CLICK}\n}}"
         );
         let aim = self.read(element, DOING, &look, &[])?;
-        let outcome = match aim["error"].as_str() {
-            Some(error) => Err(Error::Failed(format!("cannot click {error}"))),
+        let refused = aim["error"].as_str().map(|e| format!("cannot click {e}"));
+        let unselectable = aim["unselectable"]
+            .as_str()
+            .map(|e| format!("cannot select from {e}"));
+        let outcome = match refused.or(unselectable) {
+            Some(error) => Err(Error::Failed(error)),
             None if aim["disabled"] == true => Ok(false),
+            None if aim["chosen"] == true => Ok(true),
             None => self.press(&aim["x"], &aim["y"]).map(|()| true),
         };
         // Only now: Obscura looks for the target on every mouse event.
