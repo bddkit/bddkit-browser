@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.5](https://github.com/bddkit/bddkit-browser/compare/v0.4.4...v0.4.5) - 2026-12-25
+
+### Added
+
+- type, select and attach files on obscura
+- click and tick checkboxes on obscura
+- read element text, visibility and state on obscura
+- find elements on obscura with our own xpath
+- run navigation and page steps on obscura over CDP
+- connect to obscura over CDP and keep one context per feature file
+- check a browser obscura config, sessions not available yet
+
+### Fixed
+
+- a scenario leaves nothing in the browser for the next one
+
+### Other
+
+- share the CDP socket with the BiDi client
+- require e2e scenarios for every step that runs on Obscura
+- run the same features on Chrome and Obscura
+- run the phase-1 steps against a real obscura
+- a test is seen to fail before the code is written
+- put a backend layer between the steps and WebDriver
+
 ## [0.4.4](https://github.com/bddkit/bddkit-browser/compare/v0.4.3...v0.4.4) - 2026-12-24
 
 ### Added
