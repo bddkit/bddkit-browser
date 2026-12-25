@@ -64,6 +64,8 @@ fn call_on(st: &CdpState, params: &Value) -> Value {
         json!(!removed)
     } else if removed {
         Value::Null
+    } else if is("aimClick") {
+        json!([st.found.aim])
     } else if is("readText") {
         json!([st.found.text])
     } else if is("isDisplayed") {
@@ -90,6 +92,13 @@ pub(super) fn answer(
     if st.stale == Some(Stale::Forgotten)
         && matches!(method, "Runtime.callFunctionOn" | "DOM.getOuterHTML")
     {
+        let gone = Some("Could not find object with given id");
+        return (Value::Null, Vec::new(), Vec::new(), gone);
+    }
+    let restoring = params["functionDeclaration"]
+        .as_str()
+        .is_some_and(|f| f.starts_with("function unstyle("));
+    if restoring && st.found.gone_after_click {
         let gone = Some("Could not find object with given id");
         return (Value::Null, Vec::new(), Vec::new(), gone);
     }

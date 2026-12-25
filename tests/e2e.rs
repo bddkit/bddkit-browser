@@ -439,7 +439,7 @@ fn the_obscura_page_steps_pass_against_the_demo_site() {
 /// Runs the one scenario of `obscura_failing.feature` tagged `tag` and checks
 /// that it failed for `error`, in which `{site}` is the demo site's URL, and
 /// left a DOM dump behind.
-fn obscura_scenario_fails(tag: &str, error: &str) -> Option<String> {
+fn obscura_scenario_fails(tag: &str, error: &str) -> Option<(String, String)> {
     let (bin, url) = obscura_stand()?;
     let site = start_site();
     let dir = project_obscura(tag, &site, &url, "obscura_failing.feature");
@@ -447,16 +447,14 @@ fn obscura_scenario_fails(tag: &str, error: &str) -> Option<String> {
     assert_eq!(code, Some(1), "{output}");
     let error = error.replace("{site}", &format!("http://localhost:{}", site.port));
     assert!(output.contains(&error), "no {error:?} in:\n{output}");
-    assert!(
-        find_file(&dir.join("artifacts"), "dom-1.html").is_some(),
-        "no DOM dump: {output}"
-    );
-    Some(output)
+    let dom = find_file(&dir.join("artifacts"), "dom-1.html")
+        .unwrap_or_else(|| panic!("no DOM dump: {output}"));
+    Some((output, std::fs::read_to_string(dom).expect("the dump")))
 }
 
 #[test]
 fn obscura_fails_to_open_an_address_nothing_listens_on() {
-    let Some(output) =
+    let Some((output, _)) =
         obscura_scenario_fails("step0", "cannot open http://127.0.0.1:1/: Page.navigate: ")
     else {
         return;
@@ -704,4 +702,101 @@ fn obscura_fails_on_the_shadow_text_of_a_hidden_host() {
         "shadow-gone",
         r##"element "#shadow-gone" does not contain "SECRET": its text is """##,
     );
+}
+
+#[test]
+fn clicks_pass_on_chrome() {
+    let bin = require_stand!();
+    let site = start_site();
+    let dir = project("click-chrome", &site, &negatives(), &["click.feature"]);
+    let (code, output) = bddkit(&bin, &dir, &["run"]);
+    assert_eq!(code, Some(0), "{output}");
+}
+
+#[test]
+fn clicks_pass_on_obscura() {
+    let Some((bin, url)) = obscura_stand() else {
+        return;
+    };
+    let site = start_site();
+    let dir = project_obscura("click-obscura", &site, &url, "click.feature");
+    let (code, output) = bddkit(&bin, &dir, &["run"]);
+    assert_eq!(code, Some(0), "{output}");
+}
+
+#[test]
+fn obscura_fails_to_follow_a_boxless_link_under_a_banner() {
+    let error = r#"<a> is covered by <div class="notice banner">"#;
+    let Some((_, dom)) = obscura_scenario_fails("step2", error) else {
+        return;
+    };
+    // The dump is taken after the box was given and taken back.
+    assert!(!dom.contains("inline-block"), "{dom}");
+}
+
+#[test]
+fn obscura_fails_to_press_a_covered_button() {
+    obscura_scenario_fails(
+        "step3",
+        r#"<button> is covered by <div id="banner" class="cookie banner">"#,
+    );
+}
+
+#[test]
+fn obscura_fails_to_click_an_element_without_a_size() {
+    obscura_scenario_fails("step4", r#"<div id="zero" class="zero"> has no size"#);
+}
+
+#[test]
+fn obscura_fails_to_check_a_hidden_checkbox() {
+    obscura_scenario_fails(
+        "step7",
+        r#"<input id="hidden-box" class="gone"> is not displayed"#,
+    );
+}
+
+#[test]
+fn obscura_fails_to_uncheck_a_hidden_checkbox() {
+    obscura_scenario_fails(
+        "step8",
+        r#"<input id="hidden-ticked" class="gone"> is not displayed"#,
+    );
+}
+
+#[test]
+fn obscura_fails_to_press_a_button_that_is_not_displayed() {
+    obscura_scenario_fails("not-shown", r#"<button class="gone"> is not displayed"#);
+}
+
+#[test]
+fn obscura_fails_to_follow_a_missing_link() {
+    obscura_scenario_fails("no-link", r#"no link "Nowhere" found within 1s"#);
+}
+
+#[test]
+fn obscura_fails_to_press_a_missing_button() {
+    obscura_scenario_fails("no-button", r#"no button "Nothing" found within 1s"#);
+}
+
+#[test]
+fn obscura_fails_to_check_a_missing_field() {
+    obscura_scenario_fails("no-field", r#"no field "Nobody" found within 1s"#);
+}
+
+#[test]
+fn obscura_fails_to_click_an_option() {
+    obscura_scenario_fails(
+        "option",
+        "<option> cannot be chosen: not supported on obscura yet",
+    );
+}
+
+#[test]
+fn obscura_fails_to_follow_a_link_behind_a_modal_dialog() {
+    obscura_scenario_fails("modal", r#"<a> is covered by <dialog id="modal">"#);
+}
+
+#[test]
+fn obscura_fails_to_press_a_button_in_an_inert_form() {
+    obscura_scenario_fails("inert", "<button> is inside an inert <form>");
 }

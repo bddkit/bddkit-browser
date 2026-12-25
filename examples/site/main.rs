@@ -160,6 +160,16 @@ async fn pixel() -> impl IntoResponse {
     )
 }
 
+async fn click() -> Html<&'static str> {
+    Html(include_str!("static/click.html"))
+}
+
+/// A page that takes a second to answer: a click has to wait for it.
+async fn slow() -> Html<&'static str> {
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    Html("<!doctype html><title>Arrived</title><h1>Arrived at last</h1>")
+}
+
 async fn profile_page() -> Html<&'static str> {
     Html(page("profile"))
 }
@@ -223,6 +233,8 @@ fn router() -> Router {
         .route("/xpath", get(xpath))
         .route("/read", get(read))
         .route("/pixel.svg", get(pixel))
+        .route("/click", get(click))
+        .route("/slow", get(slow))
         .route("/live", get(live))
         .route("/ws", get(ws))
         .with_state(Arc::new(App::default()))

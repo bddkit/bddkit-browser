@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Clicking — bddkit demo</title>
+<!-- What the click and checkbox steps act on. A decoy stands before the element a scenario looks for; a handler writes what it got into #log. -->
+<style>
+.narrow { width: 130px; }
+.icon::before { content: "* "; }
+.far { margin-top: 2000px; }
+.scroller { height: 30px; overflow: auto; }
+.gone { display: none; }
+.faded { opacity: 0; }
+.zero { width: 0; height: 0; }
+.covered { position: relative; }
+.lines { position: relative; line-height: 20px; }
+.strip { position: absolute; top: 20px; left: 0; width: 400px; height: 20px; background: #eee; }
+.banner { position: absolute; top: 0; left: 0; width: 400px; height: 60px; background: #eee; }
+</style>
+</head>
+<body>
+<p id="log">log:</p>
+
+<p><a href="#">Decoy link</a> <a href="/login?via=link">Plain link</a></p>
+<p><a href="#">Decoy slow</a> <a href="/slow">Slow page</a></p>
+<form method="get" action="/login"><input type="hidden" name="via" value="form"><button type="button">Decoy send</button> <button>Send form</button></form>
+
+<div class="narrow"><a href="#">Decoy wrap</a> some words <a href="#" data-log="wrap-words">a link that wraps over several lines</a></div>
+<div class="narrow">lead in text <a href="#" data-log="wrap-break">broken<br>in two</a> tail</div>
+<div class="narrow">here is <a href="#" data-log="wrap-nested"><b>bold words that</b> <i>go on to the next line</i></a></div>
+
+<div class="lines"><a href="#" data-log="wrap-struck">the first line of a link<br>the line under a strip<br>the last line of the link</a><span class="strip"></span></div>
+
+<p><a href="#">Decoy around</a> <a href="#" data-log="around-image" id="around-image"><img src="/pixel.svg" alt="Picture link" width="20" height="20"></a></p>
+<div><img src="/pixel.svg" alt="" width="20" height="20"> <a href="#">Decoy beside</a> <a href="#" data-log="beside-image">Beside image</a></div>
+<div><a href="#" data-log="icon-link" class="icon">Icon link</a> <img src="/pixel.svg" alt="" width="20" height="20"></div>
+
+<div><img src="/pixel.svg" alt="" width="20" height="20"> <a href="#" data-log="styled" style="color: green">Styled beside image</a></div>
+<div><img src="/pixel.svg" alt="" width="20" height="20"> <a href="#" data-log="important" id="important" style="display: inline !important">Keeps its priority</a></div>
+<div><img src="/pixel.svg" alt="" width="20" height="20"> <a href="/login?via=boxless">Boxless to sign in</a></div>
+<div><img src="/pixel.svg" alt="" width="20" height="20"> <a href="#" data-log="vanishing" id="vanishing">Hides itself</a></div>
+
+<p><input type="checkbox" id="ticked-decoy"> <input type="checkbox" id="ticked" checked></p>
+<p><input type="checkbox" id="decoy-box"> <input type="checkbox" id="bare" name="bare"></p>
+<p><label><input type="checkbox"> Decoy label</label> <label id="agree-label"><input type="checkbox" id="agree"> I agree</label></p>
+<p><input type="checkbox" id="faded" class="faded"></p>
+
+<p><button type="button" data-log="decoy">Decoy off</button> <button type="button" data-log="disabled" disabled>Switched off</button> <button type="button" data-log="disabled-inner" disabled><span id="inner">Inside a switched off button</span></button></p>
+<fieldset disabled><button type="button" data-log="fieldset">In a switched off set</button> <a href="#" data-log="fieldset-link">Link in the set</a></fieldset>
+
+<div class="scroller"><p>first</p><p>second</p><button type="button" data-log="scrolled">In a scroller</button></div>
+
+<p><button type="button" class="gone">Not shown</button> <input type="checkbox" id="hidden-box" class="gone"> <input type="checkbox" id="hidden-ticked" class="gone" checked></p>
+<div id="zero" class="zero">no size</div>
+
+<div class="covered"><button type="button" data-log="covered">Under the banner</button><div id="banner" class="cookie banner">We use cookies</div></div>
+<div class="covered"><img src="/pixel.svg" alt="" width="20" height="20"> <a href="#" data-log="covered-link">Boxless under the banner</a><div class="notice banner">A notice</div></div>
+
+<p class="far"><button type="button" data-log="decoy">Decoy below</button> <button type="button" data-log="below">Below the fold</button></p>
+<div><img src="/pixel.svg" alt="" width="20" height="20"> <a href="#" data-log="beside-below">Beside image below</a></div>
+
+<script>
+for (const e of document.querySelectorAll('[data-log]')) e.addEventListener('click', (event) => {
+  event.preventDefault();
+  document.getElementById('log').textContent += ' ' + e.dataset.log;
+});
+document.getElementById('important').addEventListener('click', (event) => { event.target.style.color = 'red'; });
+// `?dialog` opens a modal away from everything else, `?inert` switches the form off.
+if (location.search === '?dialog') {
+  document.body.insertAdjacentHTML('beforeend', '<dialog id="modal" style="top: 300px"><button type="button" data-log="in-dialog">In the dialog</button></dialog>');
+  const modal = document.getElementById('modal');
+  modal.querySelector('button').addEventListener('click', () => { document.getElementById('log').textContent += ' in-dialog'; });
+  modal.showModal();
+}
+if (location.search === '?inert') document.querySelector('form').setAttribute('inert', '');
+document.getElementById('vanishing').addEventListener('click', (event) => { event.target.style.display = 'none'; });
+for (const a of document.querySelectorAll('a[href="#"]')) a.addEventListener('click', (event) => event.preventDefault());
+</script>
+</body>
+</html>

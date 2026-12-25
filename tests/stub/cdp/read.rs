@@ -16,6 +16,7 @@ fn shown() -> CdpState {
             value: "ann",
             displayed: true,
             selected: true,
+            ..Default::default()
         },
         ..Default::default()
     }

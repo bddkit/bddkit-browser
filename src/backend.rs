@@ -354,7 +354,10 @@ impl Backend {
     }
 
     pub fn click(&self, element: &Element) -> Result<(), Error> {
-        Ok(self.webdriver()?.session.click(element)?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.click(element)?),
+            Self::Cdp(c) => c.click(element),
+        }
     }
 
     pub fn clear(&self, element: &Element) -> Result<(), Error> {
