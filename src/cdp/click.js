@@ -21,10 +21,10 @@ const choose = () => {
   if (element.hasAttribute('disabled') || element.closest('optgroup[disabled]')) return no('the option is disabled');
   if (!displayed(select)) return no('it is not displayed');
   const at = [...select.options].indexOf(element);
-  // The attribute: 0.2.9 has no `select.multiple`.
+  // The attribute: 0.3.0 has no `select.multiple`.
   const multiple = select.hasAttribute('multiple');
   if (multiple ? element.selected : select.selectedIndex === at) return [{chosen: true}];
-  // Not `selected` in a single select: on 0.2.9 it does not take when another
+  // Not `selected` in a single select: on 0.3.0 it does not take when another
   // option was selected that way, as React does.
   if (multiple) element.selected = true;
   else select.selectedIndex = at;
@@ -41,7 +41,7 @@ if (!displayed(element)) return refuse('is not displayed');
 // Obscura gives no box to some visible elements, a link beside an image for
 // one: without one there is no point to click and nothing to hit.
 if (!element.getClientRects().length) {
-  // Written as the attribute: `setProperty` on 0.2.9 drops the priority.
+  // Written as the attribute: `setProperty` on 0.3.0 drops the priority.
   const had = element.getAttribute('style');
   const [value, priority] = [element.style.getPropertyValue('display'), element.style.getPropertyPriority('display')];
   element.setAttribute('style', `${had ? `${had};` : ''}display: inline-block !important`);

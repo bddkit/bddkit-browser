@@ -12,7 +12,7 @@ const CLICK: &str = include_str!("click.js");
 
 /// Takes back the box `CLICK` gave: the `style` attribute as it was. If the
 /// page has written to it since, only `display` goes back, and only while it
-/// is still ours; 0.2.9 reports the priority as a part of the value.
+/// is still ours; 0.3.0 reports the priority as a part of the value.
 const UNSTYLE: &str = "function unstyle(had, wrote, display, priority) {
   if (this.getAttribute('style') === wrote) {
     if (had === null) this.removeAttribute('style');

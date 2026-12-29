@@ -8,7 +8,7 @@ opacityHides = false;
 const refuse = (why) => [{error: `${tag(this)}: ${why}`}];
 
 if (!['input', 'textarea', 'select', 'button'].includes(this.localName)) {
-  // The attribute: Obscura has no `isContentEditable`, and 0.2.9 loses what is
+  // The attribute: Obscura has no `isContentEditable`, and 0.3.0 loses what is
   // typed into such an element.
   const editable = this.closest('[contenteditable]');
   const on = editable && editable.getAttribute('contenteditable') !== 'false';
