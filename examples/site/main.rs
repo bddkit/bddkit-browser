@@ -169,6 +169,11 @@ async fn read() -> Html<&'static str> {
     Html(include_str!("static/read.html"))
 }
 
+/// The page of the clipping scenarios of `read.feature`.
+async fn clip() -> Html<&'static str> {
+    Html(include_str!("static/clip.html"))
+}
+
 /// An image of the reading page, so it has a size on every engine.
 async fn pixel() -> impl IntoResponse {
     (
@@ -253,6 +258,7 @@ fn router() -> Router {
         .route("/broken", get(broken))
         .route("/xpath", get(xpath))
         .route("/read", get(read))
+        .route("/clip", get(clip))
         .route("/storage", get(storage))
         .route("/sw.js", get(worker))
         .route("/pinging", get(pinging))

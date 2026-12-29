@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Clipping — bddkit demo</title>
+<!-- What a parent's `overflow` cuts off. Sizes are whole pixels, so an edge is exactly an edge. -->
+<style>
+.clip { width: 100px; height: 50px; overflow: hidden; }
+.tall { width: 100px; height: 200px; overflow: hidden; }
+.row { width: 100px; height: 20px; }
+.below { position: relative; top: 100px; }
+.panel { height: 0; overflow: hidden; }
+</style>
+</head>
+<body>
+<div class="clip"><div class="row" id="inside">inside</div></div>
+<div class="clip"><div class="row below" id="outside">outside</div></div>
+<div class="tall"><div class="row"><div class="row below" id="in-grandparent">in the grandparent</div></div></div>
+<div class="panel"><div class="row" id="in-panel">in a collapsed panel</div></div>
+<div class="clip"><div style="height: 50px"></div><div id="on-bottom" style="height: 0">on the bottom edge</div></div>
+<div class="clip"><div id="on-right" style="position: relative; left: 100px; width: 0; white-space: nowrap">on the right edge</div></div>
+<div class="tall"><div class="row"><div class="row"><div class="row" id="deep-inside">deep inside</div></div></div></div>
+<div class="clip"><div class="row below"><div class="row"><div class="row" id="deep-outside">deep outside</div></div></div></div>
+<!-- A page taller than anything above is wide: `overflowed` compares a right edge with the page's height. -->
+<div style="height: 2000px"></div>
+</body>
+</html>
