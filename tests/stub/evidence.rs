@@ -225,3 +225,104 @@ fn a_stale_element_is_not_yet_in_an_assertion_and_fatal_elsewhere() {
     assert_eq!(r["status"], "fatal", "an action cannot answer not_yet: {r}");
     drop_instance(handle);
 }
+
+fn titles(diagnostics: &[Value]) -> Vec<&str> {
+    diagnostics
+        .iter()
+        .map(|x| x["title"].as_str().expect("title"))
+        .collect()
+}
+
+/// A polled attempt must not pay for evidence: a screenshot during a change of
+/// site can take seconds (#79). It is taken once, when the step has failed.
+#[test]
+fn a_not_yet_attempt_leaves_its_evidence_to_the_failure_context() {
+    let _guard = serial();
+    let stub = start_stub(StubState {
+        url: "http://app.test/orders".into(),
+        ..Default::default()
+    });
+    let handle = init(&stub, json!({}));
+    let dir = artifacts();
+    let target = dir.path().join("000009");
+    let r = dispatch(handle, VISIBLE, &["h1"], None, &target);
+    assert_eq!(r["status"], "not_yet");
+    assert_eq!(r["diagnostics"], json!([]), "{r}");
+    let asked = calls(&stub);
+    assert!(
+        !asked
+            .iter()
+            .any(|c| c.contains("/screenshot") || c.contains("/url") || c.contains("/title")),
+        "{asked:?}"
+    );
+    let d = failure_context(handle);
+    assert_eq!(titles(&d), ["Page", "Screenshot", "WebDriver"]);
+    assert!(Path::new(d[1]["path"].as_str().expect("path")).starts_with(&target));
+    let http = d[2]["content"].as_str().expect("http");
+    assert!(
+        http.contains("/element") && !http.contains("screenshot"),
+        "the exchange is the failed look: {http}"
+    );
+    assert!(failure_context(handle).is_empty(), "taken once");
+    drop_instance(handle);
+}
+
+#[test]
+fn a_later_dispatch_or_a_reset_forgets_the_pending_evidence() {
+    let _guard = serial();
+    let stub = start_stub(StubState::default());
+    let handle = init(&stub, json!({"find_timeout_secs": 0}));
+    let dir = artifacts();
+    let not_yet = || {
+        let r = dispatch(handle, VISIBLE, &["h1"], None, dir.path());
+        assert_eq!(r["status"], "not_yet");
+    };
+    assert!(failure_context(handle).is_empty(), "nothing has failed");
+    not_yet();
+    let r = dispatch(handle, SCRIPT, &["return 1"], None, dir.path());
+    assert_eq!(r["status"], "passed", "{r}");
+    assert!(failure_context(handle).is_empty(), "a step passed since");
+    not_yet();
+    assert_eq!(reset(handle)["ok"], true);
+    assert!(failure_context(handle).is_empty(), "the scenario is over");
+    not_yet();
+    let r = dispatch(handle, PRESS, &["Pay"], None, dir.path());
+    assert_eq!(r["status"], "fatal", "{r}");
+    assert!(
+        failure_context(handle).is_empty(),
+        "a fatal reply carries its own evidence"
+    );
+    drop_instance(handle);
+}
+
+/// The failure context never becomes an `evidence` event, so a run that keeps
+/// evidence still gets it on the reply.
+#[test]
+fn a_not_yet_reply_keeps_its_evidence_when_the_run_collects_it() {
+    let _guard = serial();
+    let stub = start_stub(StubState::default());
+    let handle = init(&stub, json!({}));
+    let dir = artifacts();
+    let request = json!({
+        "args": ["h1"],
+        "docstring": null,
+        "table": null,
+        "artifacts_dir": dir.path().display().to_string(),
+        "workspace_dir": dir.path().display().to_string(),
+        "debug": false,
+        "evidence": true,
+        "options": {"polling": {"timeout_secs": 1, "interval_ms": 100}},
+    });
+    let r = take(bddkit_browser::bddkit_dispatch(
+        handle,
+        VISIBLE,
+        c(&request.to_string()).as_ptr(),
+    ));
+    assert_eq!(r["status"], "not_yet");
+    assert_eq!(
+        titles(r["diagnostics"].as_array().expect("diagnostics")),
+        ["Page", "Screenshot", "WebDriver"]
+    );
+    assert!(failure_context(handle).is_empty());
+    drop_instance(handle);
+}

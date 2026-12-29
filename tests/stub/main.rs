@@ -345,6 +345,11 @@ pub fn dispatch(
     ))
 }
 
+pub fn failure_context(handle: u64) -> Vec<Value> {
+    let r = take(bddkit_browser::bddkit_failure_context(handle));
+    r["diagnostics"].as_array().expect("diagnostics").clone()
+}
+
 pub fn reset(handle: u64) -> Value {
     take(bddkit_browser::bddkit_reset_scenario(handle))
 }

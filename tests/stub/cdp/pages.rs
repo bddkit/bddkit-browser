@@ -372,7 +372,7 @@ fn a_failure_dump_has_the_page_the_dom_and_the_last_cdp_exchange() {
         json!({"on_failure": "screenshot,dom,console,network"}),
     );
     let r = dispatch(handle, TITLE_SHOULD_BE, &["Home"], None, dir.path());
-    let diagnostics = r["diagnostics"].as_array().expect("diagnostics");
+    let diagnostics = failure_context(handle);
     let titles: Vec<_> = diagnostics
         .iter()
         .map(|d| d["title"].as_str().expect("title"))

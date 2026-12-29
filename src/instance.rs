@@ -2,10 +2,8 @@
 //! browser step, reset between its scenarios, closed when the file ends.
 
 use std::path::{Path, PathBuf};
-#[cfg(unix)]
-use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use url::Url;
@@ -15,6 +13,7 @@ use crate::buffers::Buffers;
 use crate::config::{InstanceConfig, Mode};
 #[cfg(unix)]
 use crate::managed::{self, ManagedDriver};
+use crate::reply::{Ctx, Diagnostic};
 use crate::video::{self, Outcome, Recording};
 
 /// What `open` holds onto for the driver process it started, managed mode
@@ -26,6 +25,14 @@ type DriverHandle = ManagedDriver;
 #[cfg(not(unix))]
 type DriverHandle = ();
 
+/// What `bddkit_failure_context` needs from a dispatch that left its evidence
+/// for later; it is given only the handle.
+pub struct Pending {
+    pub ctx: Ctx,
+    /// Captured at the dispatch, before any later command replaces it.
+    pub last: Option<Diagnostic>,
+}
+
 pub struct Instance {
     pub config: InstanceConfig,
     pub backend: Backend,
@@ -35,6 +42,8 @@ pub struct Instance {
     /// file name says which one it is. Cleared by `reset`.
     pub screenshots: AtomicU32,
     pub doms: AtomicU32,
+    /// The last dispatch, when it answered `not_yet` without its evidence.
+    pub pending: Mutex<Option<Pending>>,
     /// The driver process this instance started, managed mode only.
     #[cfg(unix)]
     driver: Mutex<Option<ManagedDriver>>,
@@ -70,6 +79,7 @@ impl Instance {
             buffers,
             screenshots: AtomicU32::new(0),
             doms: AtomicU32::new(0),
+            pending: Mutex::new(None),
             #[cfg(unix)]
             driver: Mutex::new(driver),
             recording,
@@ -151,6 +161,10 @@ impl Instance {
         self.backend.clear_browser_state(self.config.window)?;
         self.screenshots.store(0, Ordering::Relaxed);
         self.doms.store(0, Ordering::Relaxed);
+        self.pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
         if let Ok(mut b) = self.buffers.lock() {
             b.clear();
         }
