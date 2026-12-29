@@ -46,11 +46,14 @@ pub(super) fn run_dom_dump(instance: &Instance, index: u32, req: &Request) -> Re
     Ok(())
 }
 
-/// What a failed step attaches. The last exchange is captured first,
-/// before the evidence calls below overwrite it.
-pub(super) fn evidence(instance: &Instance, req: &Request) -> Vec<Diagnostic> {
+/// What a failed step attaches. `last` is the exchange of the step itself,
+/// captured before the evidence calls below overwrite it.
+pub(super) fn evidence(
+    instance: &Instance,
+    ctx: &Ctx,
+    last: Option<Diagnostic>,
+) -> Vec<Diagnostic> {
     let mut out = Vec::new();
-    let last = instance.backend.last_exchange();
     let url = instance
         .backend
         .current_url()
@@ -67,7 +70,7 @@ pub(super) fn evidence(instance: &Instance, req: &Request) -> Vec<Diagnostic> {
             .map_err(|e| fatal(e.to_string()))
             .and_then(|png| {
                 let name = numbered(&instance.screenshots, "screenshot", "png");
-                write_artifact(&req.ctx, &name, &png)
+                write_artifact(ctx, &name, &png)
             }) {
             Ok(path) => out.push(Diagnostic::image("Screenshot", path.display().to_string())),
             Err(e) => out.push(Diagnostic::text(
@@ -83,7 +86,7 @@ pub(super) fn evidence(instance: &Instance, req: &Request) -> Vec<Diagnostic> {
             .map_err(|e| fatal(e.to_string()))
             .and_then(|html| {
                 let name = numbered(&instance.doms, "dom", "html");
-                write_artifact(&req.ctx, &name, html.as_bytes())
+                write_artifact(ctx, &name, html.as_bytes())
             }) {
             Ok(path) => out.push(Diagnostic::file("DOM", "html", path.display().to_string())),
             Err(e) => out.push(Diagnostic::text("DOM", format!("not taken: {}", e.error))),

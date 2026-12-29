@@ -4,10 +4,13 @@
 use serde_json::{Value, json};
 
 /// The per-dispatch context the host hands over with every step.
+#[derive(Clone)]
 pub struct Ctx {
     pub artifacts_dir: String,
     pub workspace_dir: String,
     pub debug: bool,
+    /// The run keeps this step's evidence.
+    pub evidence: bool,
 }
 
 /// One piece of evidence in a failure dump. `kind` is what the host renders
@@ -139,6 +142,11 @@ pub fn ok() -> String {
 
 pub fn err(error: impl Into<String>) -> String {
     json!({"ok": false, "error": error.into()}).to_string()
+}
+
+/// The reply of `bddkit_failure_context`.
+pub fn context(diagnostics: &[Diagnostic]) -> String {
+    json!({"diagnostics": diagnostics_json(diagnostics)}).to_string()
 }
 
 /// The reply of `bddkit_file_end`: diagnostics ride on `ok: true` and on

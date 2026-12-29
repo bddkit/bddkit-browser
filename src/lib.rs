@@ -206,6 +206,17 @@ pub extern "C" fn bddkit_dispatch(
     })
 }
 
+/// What a failed step attaches when its reply carried nothing: the host calls
+/// this once, after the last attempt of an eventual assertion, so an earlier
+/// attempt never pays for a screenshot.
+#[unsafe(no_mangle)]
+pub extern "C" fn bddkit_failure_context(handle: u64) -> *mut c_char {
+    guard("envelope", move || match take_instance(handle) {
+        Some(instance) => reply::context(&steps::failure_context(&instance)),
+        None => reply::err("unknown handle"),
+    })
+}
+
 /// Called at the scenario boundary for every instance this file has used.
 #[unsafe(no_mangle)]
 pub extern "C" fn bddkit_reset_scenario(handle: u64) -> *mut c_char {

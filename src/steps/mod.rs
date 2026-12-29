@@ -6,11 +6,13 @@ mod browser_log;
 mod evidence;
 mod table;
 
+use std::sync::{MutexGuard, PoisonError};
+
 use serde_json::{Map, Value};
 
 use crate::backend::{self, Element};
 use crate::find::{self, Lookup};
-use crate::instance::Instance;
+use crate::instance::{Instance, Pending};
 use crate::note;
 use crate::reply::{self, Ctx, Diagnostic};
 
@@ -52,6 +54,7 @@ impl Request {
                 artifacts_dir: v["artifacts_dir"].as_str().unwrap_or("").to_string(),
                 workspace_dir: v["workspace_dir"].as_str().unwrap_or("").to_string(),
                 debug: v["debug"].as_bool().unwrap_or(false),
+                evidence: v["evidence"].as_bool().unwrap_or(false),
             },
         }
     }
@@ -107,6 +110,7 @@ impl Fail {
 }
 
 pub fn route(instance: &Instance, index: u32, req: &Request) -> String {
+    pending(instance).take();
     instance.backend.set_debug(req.ctx.debug);
     // A CDP session runs navigation, clicks, typing, selects, checkboxes and
     // file inputs, the assertions, reading an element's text or attribute and
@@ -141,13 +145,40 @@ pub fn route(instance: &Instance, index: u32, req: &Request) -> String {
     match outcome {
         Ok(passed) => passed,
         Err(Fail { status, error }) => {
-            let diagnostics = evidence(instance, req);
+            let last = instance.backend.last_exchange();
             match status {
-                Status::NotYet => reply::not_yet(&error, &diagnostics),
-                Status::Fatal | Status::Stale => reply::fatal(&error, &diagnostics),
+                // The host may look again, and evidence can take seconds: a
+                // screenshot during a change of site blocks the driver. A run
+                // that keeps evidence gets it here, as the failure context
+                // never becomes an `evidence` event.
+                Status::NotYet if !req.ctx.evidence => {
+                    *pending(instance) = Some(Pending {
+                        ctx: req.ctx.clone(),
+                        last,
+                    });
+                    reply::not_yet(&error, &[])
+                }
+                Status::NotYet => reply::not_yet(&error, &evidence(instance, &req.ctx, last)),
+                Status::Fatal | Status::Stale => {
+                    reply::fatal(&error, &evidence(instance, &req.ctx, last))
+                }
             }
         }
     }
+}
+
+fn pending(instance: &Instance) -> MutexGuard<'_, Option<Pending>> {
+    instance
+        .pending
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The evidence of a `not_yet` that turned out to be the step's last word.
+/// Empty otherwise: the host asks this too when another plugin's step fails.
+pub fn failure_context(instance: &Instance) -> Vec<Diagnostic> {
+    let left = pending(instance).take();
+    left.map_or_else(Vec::new, |p| evidence(instance, &p.ctx, p.last))
 }
 
 /// Whitespace collapsed to single spaces and trimmed: the text as rendered,
