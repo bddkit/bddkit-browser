@@ -295,8 +295,8 @@ fn a_later_dispatch_or_a_reset_forgets_the_pending_evidence() {
     drop_instance(handle);
 }
 
-/// The failure context never becomes an `evidence` event, so a run that keeps
-/// evidence still gets it on the reply.
+/// A host that sends no `context_evidence` never turns the failure context into
+/// an `evidence` event, so a run that keeps evidence still gets it on the reply.
 #[test]
 fn a_not_yet_reply_keeps_its_evidence_when_the_run_collects_it() {
     let _guard = serial();
@@ -324,5 +324,36 @@ fn a_not_yet_reply_keeps_its_evidence_when_the_run_collects_it() {
         ["Page", "Screenshot", "WebDriver"]
     );
     assert!(failure_context(handle).is_empty());
+    drop_instance(handle);
+}
+
+#[test]
+fn a_host_that_takes_context_evidence_gets_it_once() {
+    let _guard = serial();
+    let stub = start_stub(StubState::default());
+    let handle = init(&stub, json!({}));
+    let dir = artifacts();
+    let request = json!({
+        "args": ["h1"],
+        "docstring": null,
+        "table": null,
+        "artifacts_dir": dir.path().display().to_string(),
+        "workspace_dir": dir.path().display().to_string(),
+        "debug": false,
+        "evidence": true,
+        "context_evidence": true,
+        "options": {"polling": {"timeout_secs": 1, "interval_ms": 100}},
+    });
+    let r = take(bddkit_browser::bddkit_dispatch(
+        handle,
+        VISIBLE,
+        c(&request.to_string()).as_ptr(),
+    ));
+    assert_eq!(r["status"], "not_yet");
+    assert!(r["diagnostics"].as_array().is_none_or(Vec::is_empty), "{r}");
+
+    let context = failure_context(handle);
+    assert_eq!(titles(&context), ["Page", "Screenshot", "WebDriver"]);
+    assert!(context.iter().all(|d| d["evidence"] == true), "{context:?}");
     drop_instance(handle);
 }

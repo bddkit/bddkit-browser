@@ -11,6 +11,9 @@ pub struct Ctx {
     pub debug: bool,
     /// The run keeps this step's evidence.
     pub evidence: bool,
+    /// The host turns a failure context diagnostic marked `evidence` into an
+    /// `evidence` event.
+    pub context_evidence: bool,
 }
 
 /// One piece of evidence in a failure dump. `kind` is what the host renders
@@ -30,6 +33,9 @@ pub struct Diagnostic {
     pub started_at_unix_ms: Option<u64>,
     /// `false`: evidence only, kept out of the console dump.
     pub in_dump: Option<bool>,
+    /// Read only from a `bddkit_failure_context` reply: record it as evidence
+    /// of the failed step too. A host that does not know the key ignores it.
+    pub evidence: bool,
 }
 
 impl Diagnostic {
@@ -43,6 +49,7 @@ impl Diagnostic {
             media_type: None,
             started_at_unix_ms: None,
             in_dump: None,
+            evidence: false,
         }
     }
 
@@ -121,6 +128,9 @@ impl Diagnostic {
         }
         if let Some(in_dump) = self.in_dump {
             v["in_dump"] = json!(in_dump);
+        }
+        if self.evidence {
+            v["evidence"] = json!(true);
         }
         v
     }

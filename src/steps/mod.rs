@@ -55,6 +55,7 @@ impl Request {
                 workspace_dir: v["workspace_dir"].as_str().unwrap_or("").to_string(),
                 debug: v["debug"].as_bool().unwrap_or(false),
                 evidence: v["evidence"].as_bool().unwrap_or(false),
+                context_evidence: v["context_evidence"].as_bool().unwrap_or(false),
             },
         }
     }
@@ -149,9 +150,9 @@ pub fn route(instance: &Instance, index: u32, req: &Request) -> String {
             match status {
                 // The host may look again, and evidence can take seconds: a
                 // screenshot during a change of site blocks the driver. A run
-                // that keeps evidence gets it here, as the failure context
-                // never becomes an `evidence` event.
-                Status::NotYet if !req.ctx.evidence => {
+                // that keeps evidence gets it here only from a host that
+                // cannot take it from the failure context.
+                Status::NotYet if !req.ctx.evidence || req.ctx.context_evidence => {
                     *pending(instance) = Some(Pending {
                         ctx: req.ctx.clone(),
                         last,
@@ -178,7 +179,11 @@ fn pending(instance: &Instance) -> MutexGuard<'_, Option<Pending>> {
 /// Empty otherwise: the host asks this too when another plugin's step fails.
 pub fn failure_context(instance: &Instance) -> Vec<Diagnostic> {
     let left = pending(instance).take();
-    left.map_or_else(Vec::new, |p| evidence(instance, &p.ctx, p.last))
+    let mut out = left.map_or_else(Vec::new, |p| evidence(instance, &p.ctx, p.last));
+    for diagnostic in &mut out {
+        diagnostic.evidence = true;
+    }
+    out
 }
 
 /// Whitespace collapsed to single spaces and trimmed: the text as rendered,
