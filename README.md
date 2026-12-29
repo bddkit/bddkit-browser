@@ -152,7 +152,7 @@ The screenshot, the three `I read …` steps and the console, network and DOM du
 
 ## Waits
 
-An action that looks up an element (2–13) waits up to `find_timeout_secs` for it to appear, polling every 100 ms; `0` disables the wait and the action fails immediately on a missing element. An assertion (15–25, 29–31) looks exactly once — it never polls on its own — so a condition that has not settled yet (a click that triggers an async render, a request still in flight) is armed with the host's own eventual assertion: `I expect the next assertion to pass within "N" seconds`. The dump/read-status steps (26–28) read the console and network buffers as they stand at that instant and never wait either — arm an eventual assertion (30 or 31) first when the request they need might still be in flight. The DOM dumps (32–33) take the page as it is at that instant too, and `I dump the DOM of` fails at once, without waiting, on a missing element — arm an eventual assertion about the element first when it may not have rendered yet.
+An action that looks up an element (2–13) waits up to `find_timeout_secs` for it to appear, polling every 100 ms; `0` disables the wait and the action fails immediately on a missing element. An assertion (15–25, 29–31) looks exactly once — it never polls on its own — so a condition that has not settled yet (a click that triggers an async render, a request still in flight) is armed with the host's own eventual assertion: `I expect the next assertion to pass within "N" seconds`. An element that the page replaces between being found and being read (a reload, a form post, a re-render) counts as not met yet in an assertion, so the next attempt of an eventual assertion finds the new one; an action fails on it. A page that has no `body` yet, as one that is still loading, is not met yet either. The dump/read-status steps (26–28) read the console and network buffers as they stand at that instant and never wait either — arm an eventual assertion (30 or 31) first when the request they need might still be in flight. The DOM dumps (32–33) take the page as it is at that instant too, and `I dump the DOM of` fails at once, without waiting, on a missing element — arm an eventual assertion about the element first when it may not have rendered yet.
 
 ## Evidence
 
@@ -164,8 +164,8 @@ A failed step dumps the current page's URL and title and the last WebDriver requ
 
 | What failed | Class |
 |---|---|
-| An assertion that looked and did not find what it expected (steps 15–25, 30 and 31). An eventual assertion that runs out keeps the class of its last attempt | `assertion` |
-| Any other failure the plugin reports: an element an action waited for did not appear, `the browser console should have no errors` found errors, the session could not be opened, a WebDriver error, a console or network step without BiDi | `plugin` |
+| An assertion that looked and did not find what it expected (steps 15–25, 30 and 31), including a stale element or a page with no `body` yet in steps 15–25. An eventual assertion that runs out keeps the class of its last attempt | `assertion` |
+| Any other failure the plugin reports: an element an action waited for did not appear, `the browser console should have no errors` found errors, the session could not be opened, any other WebDriver error, a console or network step without BiDi | `plugin` |
 
 The host classes what it catches itself, such as an undefined `<<variable>>` (`input`); see [failure classes](https://github.com/bddkit/bddkit/blob/main/docs/failures.md). A rejected `resources.browser` config is not a step failure: the run exits with `2` before the first step.
 

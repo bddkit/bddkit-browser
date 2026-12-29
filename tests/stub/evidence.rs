@@ -182,3 +182,46 @@ fn debug_true_then_false_traces_without_failing_the_dispatch() {
     assert_eq!(r["status"], "passed");
     drop_instance(handle);
 }
+
+/// The page can replace an element between the look that finds it and the one
+/// that reads it: an assertion looks again, anything else fails.
+#[test]
+fn a_stale_element_is_not_yet_in_an_assertion_and_fatal_elsewhere() {
+    let _guard = serial();
+    let body = StubElement {
+        key: "body".into(),
+        text: "x".into(),
+        ..Default::default()
+    };
+    let stub = start_stub(StubState {
+        elements: vec![element("h1", "x"), body],
+        ..Default::default()
+    });
+    let handle = init(&stub, json!({"find_timeout_secs": 0, "on_failure": "none"}));
+    let dir = artifacts();
+    let stale = |index, args: &[&str]| {
+        stub.state.lock().expect("state").stale_first = 1;
+        dispatch(handle, index, args, None, dir.path())
+    };
+    for (index, args) in [
+        (PAGE_CONTAINS, ["x"].as_slice()),
+        (PAGE_NOT_CONTAINS, &["y"]),
+        (ELEMENT_CONTAINS, &["h1", "x"]),
+        (ELEMENT_NOT_CONTAINS, &["h1", "y"]),
+        (VISIBLE, &["h1"]),
+        (NOT_VISIBLE, &["h1"]),
+        (FIELD_CONTAINS, &["h1", "x"]),
+        (CHECKED, &["h1"]),
+        (UNCHECKED, &["h1"]),
+    ] {
+        let r = stale(index, args);
+        assert_eq!(r["status"], "not_yet", "step {index}: {r}");
+        let error = r["error"].as_str().expect("error");
+        assert!(error.contains("stale element reference"), "{r}");
+    }
+    let r = dispatch(handle, ELEMENT_CONTAINS, &["h1", "x"], None, dir.path());
+    assert_eq!(r["status"], "passed", "the next look reads it: {r}");
+    let r = stale(READ_TEXT, &["h1", "out"]);
+    assert_eq!(r["status"], "fatal", "an action cannot answer not_yet: {r}");
+    drop_instance(handle);
+}

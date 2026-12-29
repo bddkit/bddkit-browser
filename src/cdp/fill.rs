@@ -110,7 +110,7 @@ impl Cdp {
         match self.change(element) {
             // The typing itself took the field away: a code field that submits
             // on its last digit, a textarea that submits on Enter.
-            Err(e) if !text.is_empty() && !submitted && e.to_string().ends_with(STALE) => Ok(()),
+            Err(Error::Stale(_)) if !text.is_empty() && !submitted => Ok(()),
             result => result,
         }
     }
@@ -155,7 +155,7 @@ impl Cdp {
         let look = json!({"functionDeclaration": CONNECTED});
         // `DOM.setFileInputFiles` answers for a removed element too.
         if self.on_element(element, doing, look)? != true {
-            return Err(Error::Failed(format!("{doing}: {STALE}")));
+            return Err(Error::Stale(format!("{doing}: {STALE}")));
         }
         let params = json!({"objectId": element.id, "files": [path]});
         self.call("DOM.setFileInputFiles", &params)

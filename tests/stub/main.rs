@@ -43,6 +43,9 @@ pub struct StubState {
     pub elements: Vec<StubElement>,
     /// `find` answers "no such element" this many times first.
     pub not_found_first: u32,
+    /// A command on a found element answers "stale element reference" this
+    /// many times first.
+    pub stale_first: u32,
     pub script_result: Value,
     /// What `GET /source` answers.
     pub source: String,
@@ -235,6 +238,10 @@ async fn handle(
             let Some(i) = element_index(id) else {
                 return error(StatusCode::NOT_FOUND, "stale element reference", id);
             };
+            if st.stale_first > 0 {
+                st.stale_first -= 1;
+                return error(StatusCode::NOT_FOUND, "stale element reference", id);
+            }
             let e = &mut st.elements[i];
             match (method.as_str(), rest) {
                 ("POST", ["click"]) => {

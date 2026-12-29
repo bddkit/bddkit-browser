@@ -38,13 +38,15 @@ pub struct Element {
 pub enum Error {
     /// The browser refused the CSS or XPath itself, so no page can match it.
     InvalidSelector(String),
+    /// The page replaced or removed the element after it was found.
+    Stale(String),
     Failed(String),
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidSelector(m) | Self::Failed(m) => write!(f, "{m}"),
+            Self::InvalidSelector(m) | Self::Stale(m) | Self::Failed(m) => write!(f, "{m}"),
         }
     }
 }
@@ -53,6 +55,8 @@ impl From<webdriver::Error> for Error {
     fn from(e: webdriver::Error) -> Self {
         if e.is_invalid_selector() {
             Self::InvalidSelector(e.to_string())
+        } else if e.is_stale() {
+            Self::Stale(e.to_string())
         } else {
             Self::Failed(e.to_string())
         }

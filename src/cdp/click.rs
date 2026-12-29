@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::Cdp;
-use super::elements::{STALE, VISIBLE};
+use super::elements::VISIBLE;
 use crate::backend::{Element, Error};
 
 /// The body of the look before a click; it asks `displayed` of `VISIBLE`.
@@ -75,7 +75,7 @@ impl Cdp {
         let params = json!({"functionDeclaration": UNSTYLE, "arguments": arguments});
         match self.on_element(element, DOING, params) {
             // The click opened another page, and the handle went with this one.
-            Err(e) if e.to_string().ends_with(STALE) => Ok(()),
+            Err(Error::Stale(_)) => Ok(()),
             result => result.map(drop),
         }
     }
