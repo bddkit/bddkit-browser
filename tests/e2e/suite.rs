@@ -7,12 +7,15 @@
 pub const BOTH: &[&str] = &[
     "examples/features/login.feature",
     "examples/features/forms.feature",
+    "examples/features/notes.feature",
+    "examples/features/evidence.feature",
     "tests/features/lookup.feature",
     "tests/features/read.feature",
     "tests/features/click.feature",
     "tests/features/fill.feature",
     "tests/features/pages.feature",
     "tests/features/reset.feature",
+    "tests/features/script.feature",
 ];
 
 #[allow(dead_code, reason = "the stub suite does not read it")]
@@ -35,11 +38,10 @@ pub const OBSCURA_ONLY: &[&str] = &[
     //   hides from it;
     // - a select sends `input` and `change`, Chrome only `change`.
     "tests/features/fill_obscura.feature",
+    // A function or symbol result stores nothing, an `undefined` member is
+    // left out and a `Date` is its ISO string.
+    "tests/features/script_obscura.feature",
 ];
-
-/// The tag of a scenario of a `BOTH` file that Obscura leaves out: scripts
-/// (steps 10 and 11) do not run there yet.
-pub const OBSCURA_LEAVES_OUT: &str = "script";
 
 /// One scenario for each way a step fails on purpose, each run by its own test.
 pub const OBSCURA_FAILING: &str = "tests/features/obscura_failing.feature";

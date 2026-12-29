@@ -137,17 +137,11 @@ impl Backend {
     pub fn open_cdp(
         url: &Url,
         token: Option<&str>,
+        window: (u32, u32),
         buffers: &Arc<Mutex<Buffers>>,
         debug: bool,
     ) -> Result<Self, String> {
-        Cdp::open(url, token, buffers, debug).map(|c| Self::Cdp(Box::new(c)))
-    }
-
-    fn webdriver(&self) -> Result<&WebDriver, Error> {
-        match self {
-            Self::WebDriver(w) => Ok(w),
-            Self::Cdp(_) => Err(Error::Failed(NOT_READY.to_string())),
-        }
+        Cdp::open(url, token, window, buffers, debug).map(|c| Self::Cdp(Box::new(c)))
     }
 
     /// `debug` seeds the trace state only; every dispatch afterward follows
@@ -360,7 +354,7 @@ impl Backend {
                     .map_err(|e| format!("leaving the page: {e}"))
             }
             Self::Cdp(c) => c
-                .renew()
+                .renew(window)
                 .map_err(|e| format!("replacing the browser context: {e}")),
         }
     }
@@ -416,16 +410,25 @@ impl Backend {
 
     /// A PNG of the viewport.
     pub fn screenshot(&self) -> Result<Vec<u8>, Error> {
-        Ok(self.webdriver()?.session.screenshot()?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.screenshot()?),
+            Self::Cdp(c) => c.screenshot().map_err(Error::Failed),
+        }
     }
 
     pub fn set_window_size(&self, width: u32, height: u32) -> Result<(), Error> {
-        Ok(self.webdriver()?.session.set_window_rect(width, height)?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.set_window_rect(width, height)?),
+            Self::Cdp(_) => Err(Error::Failed("a CDP page is sized as it opens".to_string())),
+        }
     }
 
     /// `script` is a function body; `args` reach it as `arguments`.
     pub fn execute(&self, script: &str, args: &[Value]) -> Result<Value, Error> {
-        Ok(self.webdriver()?.session.execute(script, args)?)
+        match self {
+            Self::WebDriver(w) => Ok(w.session.execute(script, args)?),
+            Self::Cdp(c) => c.execute(script, args).map_err(Error::Failed),
+        }
     }
 
     /// One look over the document; `None` when nothing matches.

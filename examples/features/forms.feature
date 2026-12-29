@@ -20,8 +20,6 @@ Feature: every kind of form control
     And I press "Save"
     Then the "[data-test=summary]" element should contain "country=lv newsletter=yes bio=Tester at large"
 
-  # Its own scenario: tests/e2e leaves it out on Obscura, which runs no script step yet.
-  @script
   Scenario: what a script returns is a variable
     Given I am on "/profile"
     When I execute the script "return document.title"

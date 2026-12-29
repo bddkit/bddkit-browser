@@ -12,6 +12,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use base64::Engine;
 use serde_json::{Value, json};
 use tungstenite::http::HeaderValue;
 use url::Url;
@@ -21,6 +22,18 @@ use crate::socket::{CONNECT_TIMEOUT, Connection, Load, Protocol};
 
 /// How long one command may take, as long as a `WebDriver` command may.
 const CALL_TIMEOUT: Duration = Duration::from_mins(2);
+
+/// What a script's result goes through: the page writes it as JSON itself,
+/// because `returnByValue` answers `"[object Object]"` for a circular object,
+/// without an error. A part of the page is refused, or Obscura would write its
+/// internals; it is told by its shape, since a frame has a `Node` of its own.
+/// A list of nodes is written as the array `WebDriver` makes of it.
+const TO_JSON: &str = "value => JSON.stringify(value, (key, v) => {
+  if (v && (v.window === v || (typeof v.nodeType === 'number' && typeof v.nodeName === 'string'))) {
+    throw 'the script returned an element, a document or a window: return its text or an attribute instead';
+  }
+  return v instanceof NodeList || v instanceof HTMLCollection ? Array.from(v) : v;
+})";
 
 /// One scenario's browser context and the page in it.
 struct Page {
@@ -78,8 +91,14 @@ fn string(value: &Value, key: &str) -> Result<String, String> {
         .ok_or_else(|| format!("the reply has no {key:?}"))
 }
 
-/// A page in `context`, attached and with the domains the steps read enabled.
-fn attach(connection: &Connection, context: &str) -> Result<String, String> {
+/// A page in `context`, attached, with the domains the steps read enabled and a
+/// viewport of the size of `window`: a new context does not inherit the one
+/// before. Under `WebDriver`, `window` is the size of the outer window.
+fn attach(
+    connection: &Connection,
+    context: &str,
+    (width, height): (u32, u32),
+) -> Result<String, String> {
     let target = connection.call(
         "Target.createTarget",
         &json!({"url": "about:blank", "browserContextId": context}),
@@ -101,6 +120,11 @@ fn attach(connection: &Connection, context: &str) -> Result<String, String> {
     ] {
         connection.call(method, &params, Some(&session))?;
     }
+    connection.call(
+        "Emulation.setDeviceMetricsOverride",
+        &json!({"width": width, "height": height, "deviceScaleFactor": 1, "mobile": false}),
+        Some(&session),
+    )?;
     Ok(session)
 }
 
@@ -115,10 +139,10 @@ fn dispose(connection: &Connection, context: &str) -> Result<(), String> {
 }
 
 /// A context of its own with a page in it.
-fn new_page(connection: &Connection) -> Result<Page, String> {
+fn new_page(connection: &Connection, window: (u32, u32)) -> Result<Page, String> {
     let context = connection.call("Target.createBrowserContext", &json!({}), None)?;
     let context = string(&context, "browserContextId")?;
-    match attach(connection, &context) {
+    match attach(connection, &context, window) {
         Ok(session) => Ok(Page { context, session }),
         Err(e) => {
             let _ = dispose(connection, &context);
@@ -133,6 +157,7 @@ impl Cdp {
     pub fn open(
         url: &Url,
         token: Option<&str>,
+        window: (u32, u32),
         buffers: &Arc<Mutex<Buffers>>,
         debug: bool,
     ) -> Result<Self, String> {
@@ -161,7 +186,7 @@ impl Cdp {
                 .map_err(|e| format!("{ws}: {e}"))
             })
             .map_err(|e| format!("{e} ({sent})"))?;
-        let page = new_page(&connection)?;
+        let page = new_page(&connection, window)?;
         Ok(Self {
             connection,
             page: Mutex::new(page),
@@ -175,8 +200,8 @@ impl Cdp {
 
     /// A new context and page in place of the old ones, which are disposed of
     /// with everything their pages stored and every page they opened.
-    pub fn renew(&self) -> Result<(), String> {
-        let new = new_page(&self.connection)?;
+    pub fn renew(&self, window: (u32, u32)) -> Result<(), String> {
+        let new = new_page(&self.connection, window)?;
         let old = std::mem::replace(&mut *self.page(), new);
         dispose(&self.connection, &old.context)
     }
@@ -202,10 +227,12 @@ impl Cdp {
 
     /// The value of a JavaScript expression; `null` when it has none.
     fn evaluate(&self, expression: &str) -> Result<Value, String> {
-        let mut reply = self.call(
-            "Runtime.evaluate",
-            &json!({"expression": expression, "returnByValue": true}),
-        )?;
+        self.run(&json!({"expression": expression, "returnByValue": true}))
+    }
+
+    /// `Runtime.evaluate`; what the page threw is the error, without the stack.
+    fn run(&self, params: &Value) -> Result<Value, String> {
+        let mut reply = self.call("Runtime.evaluate", params)?;
         let Some(details) = reply.get("exceptionDetails") else {
             return Ok(reply["result"]["value"].take());
         };
@@ -216,7 +243,36 @@ impl Cdp {
             .or_else(|| exception["value"].as_str())
             .or_else(|| details["text"].as_str())
             .unwrap_or("the script threw");
-        Err(format!("Runtime.evaluate: {thrown}"))
+        let message = thrown.split("\n    at ").next().unwrap_or(thrown);
+        Err(format!("Runtime.evaluate: {message}"))
+    }
+
+    /// Runs `script` as the body of a function, `this` being `window` and
+    /// `args` its `arguments`; a promise is awaited.
+    pub fn execute(&self, script: &str, args: &[Value]) -> Result<Value, String> {
+        // The script comes first: a failure dump cuts a long command short.
+        // It is inside nothing that binds a name, so no name of ours hides a
+        // global of the page.
+        let expression = format!(
+            "Promise.resolve((function(){{ {script}\n}}).apply(window, {})).then({TO_JSON})",
+            json!(args)
+        );
+        let params = json!({"expression": expression, "returnByValue": true, "awaitPromise": true});
+        match self.run(&params)? {
+            // `undefined`, a function or a symbol: JSON has no text for it.
+            Value::String(text) => serde_json::from_str(&text)
+                .map_err(|e| format!("the result of the script is not JSON: {e}")),
+            _ => Ok(Value::Null),
+        }
+    }
+
+    /// A PNG of the viewport. A build of Obscura without rendering refuses it.
+    pub fn screenshot(&self) -> Result<Vec<u8>, String> {
+        let reply = self.call("Page.captureScreenshot", &json!({"format": "png"}))?;
+        let data = string(&reply, "data").map_err(|e| format!("Page.captureScreenshot: {e}"))?;
+        base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(|e| format!("Page.captureScreenshot: the screenshot is not base64: {e}"))
     }
 
     /// Asks the page for nothing: the events an earlier command caused are in

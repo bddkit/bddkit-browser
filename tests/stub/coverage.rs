@@ -22,7 +22,27 @@ struct Scenario {
 
 /// `I check "bare"` and `^I check "(?P<field>[^"]+)"$` both become
 /// `I check ""`: the patterns are regexes, and this crate has no `regex`.
+/// A note step is a Cucumber expression: `{x:uint}` and the number or
+/// `<<variable>>` in its place both become `#`.
 fn line_shape(line: &str) -> String {
+    if line.starts_with("I show a note") {
+        let words = line.split(' ').map(|word| {
+            let parts = word.split(',').map(|part| {
+                let bare = part.trim_end_matches(':');
+                let end = &part[bare.len()..];
+                let number = !bare.is_empty() && bare.bytes().all(|b| b.is_ascii_digit());
+                if number || (bare.starts_with("<<") && bare.ends_with(">>")) {
+                    format!("#{end}")
+                } else if bare == "second" || bare == "seconds" {
+                    format!("second(s){end}")
+                } else {
+                    part.to_string()
+                }
+            });
+            parts.collect::<Vec<_>>().join(",")
+        });
+        return words.collect::<Vec<_>>().join(" ");
+    }
     let parts = line.split('"').enumerate();
     let kept: Vec<&str> = parts
         .map(|(i, part)| if i % 2 == 0 { part } else { "" })
@@ -31,6 +51,15 @@ fn line_shape(line: &str) -> String {
 }
 
 fn pattern_shape(pattern: &str) -> String {
+    if !pattern.starts_with('^') {
+        let parts = pattern.split('{').enumerate();
+        return parts
+            .map(|(i, part)| match part.split_once('}') {
+                Some((_, after)) if i > 0 => format!("#{after}"),
+                _ => part.to_string(),
+            })
+            .collect();
+    }
     let mut rest = pattern.trim_start_matches('^').trim_end_matches('$');
     let mut shape = String::new();
     while let Some((before, group)) = rest.split_once("\"(?P<") {
@@ -80,7 +109,6 @@ fn every_step_on_obscura_has_its_e2e_scenarios() {
         .concat()
         .into_iter()
         .flat_map(scenarios)
-        .filter(|s| !s.tags.iter().any(|t| t == suite::OBSCURA_LEAVES_OUT))
         .flat_map(|s| s.steps)
         .collect();
     // The last step is the one that fails: an assertion earlier in a scenario
@@ -100,7 +128,8 @@ fn every_step_on_obscura_has_its_e2e_scenarios() {
     let mut uncovered = Vec::new();
     for &index in ON_CDP {
         let step = &steps[index as usize];
-        let shape = pattern_shape(step["pattern"].as_str().expect("a pattern"));
+        let pattern = step["pattern"].as_str().or(step["expression"].as_str());
+        let shape = pattern_shape(pattern.expect("a pattern"));
         if !passing.contains(&shape) {
             uncovered.push(format!("step {index} {shape}: no passing scenario"));
         }

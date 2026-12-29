@@ -60,10 +60,11 @@ impl Instance {
     pub fn open(config: InstanceConfig, debug: bool) -> Result<Self, String> {
         let buffers = Arc::default();
         let (backend, driver, recording) = match &config.mode {
-            // No window sizing and no recording: a CDP endpoint has neither yet.
+            // No recording: a CDP endpoint has none.
             Mode::Cdp { url, token } => {
-                let backend = Backend::open_cdp(url, token.as_deref(), &buffers, debug)
-                    .map_err(|e| format!("cannot open a CDP session at {url}: {e}"))?;
+                let backend =
+                    Backend::open_cdp(url, token.as_deref(), config.window, &buffers, debug)
+                        .map_err(|e| format!("cannot open a CDP session at {url}: {e}"))?;
                 (backend, None, None)
             }
             _ => Self::open_webdriver(&config, &buffers, debug)?,

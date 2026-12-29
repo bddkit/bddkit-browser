@@ -218,3 +218,54 @@ Feature: failures on purpose, one scenario for each step that can fail on Obscur
   Scenario: a file attached to a text field
     Given I am on "/fill"
     When I attach the file "/etc/hosts" to "keys"
+
+  @script-throws
+  Scenario: a script that throws
+    Given I am on "/profile"
+    When I execute the script "throw new Error('the widget is broken')"
+
+  @script-syntax
+  Scenario: a script that does not parse
+    Given I am on "/profile"
+    When I execute the script "return ("
+
+  @script-rejects
+  Scenario: a promise that is rejected
+    Given I am on "/profile"
+    When I execute the script "return Promise.reject(new Error('the request failed'))"
+
+  @script-circular
+  Scenario: a circular object
+    Given I am on "/profile"
+    When I execute the script "const o = {}; o.o = o; return o"
+
+  @script-element
+  Scenario: an element as the result
+    Given I am on "/profile"
+    When I execute the script "return document.querySelector('h1')"
+
+  @script-element-inside
+  Scenario: an element of a frame inside an object
+    Given I am on "/profile"
+    When I execute the script:
+      """
+      const frame = document.createElement('iframe');
+      frame.srcdoc = '<p>inside</p>';
+      document.body.appendChild(frame);
+      return new Promise(done => frame.onload = () => done({ found: [frame.contentDocument.body] }));
+      """
+
+  @script-window
+  Scenario: the window as the result
+    Given I am on "/profile"
+    When I execute the script "return window"
+
+  @script-list
+  Scenario: a list of elements as the result
+    Given I am on "/profile"
+    When I execute the script "return document.querySelectorAll('h1')"
+
+  @script-bigint
+  Scenario: a BigInt
+    Given I am on "/profile"
+    When I execute the script "return 1n"
