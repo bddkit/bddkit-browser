@@ -327,7 +327,7 @@ fn a_page_without_a_body_has_no_text_to_assert_on() {
     let (_stub, handle, dir) = open(CdpState::default(), json!({"on_failure": "none"}));
     for index in [PAGE_CONTAINS, PAGE_NOT_CONTAINS] {
         let r = dispatch(handle, index, &["x"], None, dir.path());
-        assert_eq!(r["status"], "fatal", "{r}");
+        assert_eq!(r["status"], "not_yet", "{r}");
         assert_eq!(error_of(&r), "the page has no body element");
     }
     drop_instance(handle);
