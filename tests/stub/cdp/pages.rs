@@ -158,12 +158,14 @@ pub(super) fn answer(
             "location.href" => value(Some(&st.url)),
             "document.title" => value(Some(&st.title)),
             text if text.starts_with("document.body ? ") => value(st.text.as_deref()),
+            text if text.starts_with("Promise.resolve((function(){") => value(st.script_result),
             _ => json!({"result": {"type": "undefined"}}),
         },
         // Obscura numbers the document's node 0.
         "DOM.getDocument" => json!({"root": {"nodeId": 0, "nodeName": "#document"}}),
         "Runtime.callFunctionOn" => call_on(st, params),
         "DOM.getOuterHTML" => json!({"outerHTML": st.html}),
+        "Page.captureScreenshot" => json!({"data": PNG_1X1}),
         // Obscura answers node 0 for a selector that matches nothing.
         "DOM.querySelector" if st.bad_css => {
             refusal = Some("Failed to parse selector 'a[': ParseError");
@@ -379,10 +381,8 @@ fn a_failure_dump_has_the_page_the_dom_and_the_last_cdp_exchange() {
         .collect();
     assert_eq!(titles, ["Page", "Screenshot", "DOM", "CDP"], "{r}");
     assert_eq!(diagnostics[0]["content"], "http://app.test/login\nSign in");
-    assert_eq!(
-        diagnostics[1]["content"],
-        "not taken: not supported on obscura yet"
-    );
+    assert_eq!(diagnostics[1]["kind"], "image", "{r}");
+    assert!(dir.path().join("screenshot-1.png").exists(), "{r}");
     assert!(dir.path().join("dom-1.html").exists(), "{r}");
     let last = diagnostics[3]["content"].as_str().expect("content");
     // The assertion's own exchange, not one the dump made.

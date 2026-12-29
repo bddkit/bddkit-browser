@@ -113,12 +113,10 @@ impl Fail {
 pub fn route(instance: &Instance, index: u32, req: &Request) -> String {
     pending(instance).take();
     instance.backend.set_debug(req.ctx.debug);
-    // A CDP session runs navigation, clicks, typing, selects, checkboxes and
-    // file inputs, the assertions, reading an element's text or attribute and
-    // the DOM dumps. The rest is refused before anything is asked of the
-    // browser: the console and network steps only read the buffers, so "no
-    // console errors" would pass on a page nobody read.
-    if instance.backend.is_cdp() && !matches!(index, 0..=9 | 12 | 13 | 15..=25 | 32 | 33) {
+    // A CDP session runs everything but the console and network steps. Those
+    // are refused before anything is asked of the browser: they only read the
+    // buffers, so "no console errors" would pass on a page nobody read.
+    if instance.backend.is_cdp() && matches!(index, 26..=31) {
         let last: Vec<_> = instance.backend.last_exchange().into_iter().collect();
         let reason = format!("step {index} is not supported on obscura yet");
         return reply::fatal(&reason, &last);

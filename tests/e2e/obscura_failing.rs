@@ -32,10 +32,18 @@ fn obscura_fails_to_open_an_address_nothing_listens_on() {
 
 #[test]
 fn obscura_fails_on_the_wrong_url() {
-    obscura_scenario_fails(
+    let Some((output, _)) = obscura_scenario_fails(
         "step15",
         r#"the browser is on {site}/login, expected "/elsewhere""#,
-    );
+    ) else {
+        return;
+    };
+    let screenshot = output
+        .lines()
+        .map(str::trim)
+        .find(|l| l.ends_with("screenshot-1.png"))
+        .unwrap_or_else(|| panic!("no screenshot: {output}"));
+    assert!(std::path::Path::new(screenshot).is_file(), "{screenshot}");
 }
 
 #[test]
@@ -321,4 +329,52 @@ fn obscura_fails_to_select_from_a_hidden_select() {
 #[test]
 fn obscura_fails_to_attach_a_file_to_a_text_field() {
     obscura_scenario_fails("not-a-file", "Node is not a file input element");
+}
+
+#[test]
+fn obscura_fails_on_a_script_that_throws() {
+    obscura_scenario_fails("script-throws", "Error: the widget is broken");
+}
+
+#[test]
+fn obscura_fails_on_a_script_that_does_not_parse() {
+    obscura_scenario_fails("script-syntax", "SyntaxError: ");
+}
+
+#[test]
+fn obscura_fails_on_a_rejected_promise() {
+    obscura_scenario_fails("script-rejects", "Error: the request failed");
+}
+
+#[test]
+fn obscura_fails_on_a_circular_result() {
+    obscura_scenario_fails("script-circular", "Converting circular structure to JSON");
+}
+
+/// What a script that returns a part of the page is told.
+const NO_ELEMENTS: &str = "return its text or an attribute";
+
+#[test]
+fn obscura_fails_on_an_element_as_a_script_result() {
+    obscura_scenario_fails("script-element", NO_ELEMENTS);
+}
+
+#[test]
+fn obscura_fails_on_an_element_inside_a_script_result() {
+    obscura_scenario_fails("script-element-inside", NO_ELEMENTS);
+}
+
+#[test]
+fn obscura_fails_on_the_window_as_a_script_result() {
+    obscura_scenario_fails("script-window", NO_ELEMENTS);
+}
+
+#[test]
+fn obscura_fails_on_a_list_of_elements_as_a_script_result() {
+    obscura_scenario_fails("script-list", NO_ELEMENTS);
+}
+
+#[test]
+fn obscura_fails_on_a_bigint_as_a_script_result() {
+    obscura_scenario_fails("script-bigint", "Do not know how to serialize a BigInt");
 }

@@ -17,6 +17,7 @@ mod fill;
 mod find;
 mod pages;
 mod read;
+mod script;
 
 #[derive(Default)]
 pub struct CdpState {
@@ -39,6 +40,8 @@ pub struct CdpState {
     /// The text of the body; `None` is a page without a body.
     pub text: Option<String>,
     pub html: String,
+    /// The JSON the page writes of a script's result.
+    pub script_result: Option<&'static str>,
     /// The first lookups that find nothing.
     pub absent: usize,
     /// The evaluator refuses the expression.
@@ -260,7 +263,7 @@ fn init_error(url: &str, extra: Value) -> String {
     r["error"].as_str().expect("error").to_string()
 }
 
-const OPEN: [&str; 8] = [
+const OPEN: [&str; 9] = [
     "Target.createBrowserContext",
     "Target.createTarget",
     "Target.attachToTarget",
@@ -269,6 +272,7 @@ const OPEN: [&str; 8] = [
     "Runtime.enable",
     "Network.enable",
     "DOM.enable",
+    "Emulation.setDeviceMetricsOverride",
 ];
 
 #[test]
@@ -542,6 +546,14 @@ pub const ON_CDP: &[u32] = &[
     FILL_IN,
     SELECT,
     ATTACH,
+    SCRIPT,
+    SCRIPT_DOC,
+    SCREENSHOT,
+    NOTE,
+    NOTE_AT,
+    NOTE_FOR,
+    NOTE_AT_FOR,
+    NOTE_HIDE,
 ];
 
 /// The console and network steps read the buffers and never touch the page:

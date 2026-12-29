@@ -403,13 +403,13 @@ fn obscura_stand() -> Option<(PathBuf, String)> {
     Some((bin, url))
 }
 
-/// A throwaway project on the Obscura at `url`, with only the DOM dumped on a
-/// failed step: a screenshot is not there yet.
+/// A throwaway project on the Obscura at `url`, with a screenshot and the DOM
+/// kept of a failed step.
 fn project_obscura(name: &str, site: &Site, url: &str, from: &Path, files: &[&str]) -> PathBuf {
     let dir = setup_project(name, from, files);
     let site_url = format!("http://localhost:{}", site.port);
     let browser_block = format!(
-        "  browser:\n    obscura:\n      browser: obscura\n      url: {url}\n      base_url: {site_url}\n      on_failure: dom\n      find_timeout_secs: 1\n"
+        "  browser:\n    obscura:\n      browser: obscura\n      url: {url}\n      base_url: {site_url}\n      on_failure: screenshot,dom\n      find_timeout_secs: 1\n"
     );
     write_config(&dir, &site_url, &browser_block);
     dir
@@ -516,8 +516,7 @@ fn the_features_pass_on_obscura() {
     let site = start_site();
     let files = [suite::BOTH, suite::OBSCURA_ONLY].concat();
     let dir = project_obscura("features-obscura", &site, &url, &root(), &files);
-    let without = format!("--tag=~{}", suite::OBSCURA_LEAVES_OUT);
-    features_pass(&bin, &dir, &[&without]);
+    features_pass(&bin, &dir, &[]);
     assert_lookups_are_quick(&dir.join("report.json"));
     assert_page_text_is_quick(&dir.join("report.json"));
 }
@@ -565,4 +564,63 @@ fn assert_page_text_is_quick(report: &Path) {
     let took = Duration::from_nanos(step["result"]["duration"].as_u64().expect("a duration"));
     eprintln!("text of the large page: {took:?}");
     assert!(took < Duration::from_secs(2), "{took:?}");
+}
+
+/// Not a default of either browser, so that only the setting gives it.
+const WINDOW: (u32, u32) = (1100, 650);
+
+/// Runs `window.feature` with a window of `WINDOW` on the `browser` block and
+/// returns the three screenshots of its last scenario.
+fn window_screenshots(
+    bin: &Path,
+    name: &str,
+    site: &Site,
+    browser: &str,
+    url: &str,
+) -> [Vec<u8>; 3] {
+    let dir = setup_project(name, &root(), &["tests/features/window.feature"]);
+    let site_url = format!("http://localhost:{}", site.port);
+    let (width, height) = WINDOW;
+    let browser_block = format!(
+        "  browser:\n    one:\n      browser: {browser}\n      url: {url}\n      base_url: {site_url}\n      window: {width}x{height}\n"
+    );
+    write_config(&dir, &site_url, &browser_block);
+    let (code, output) = bddkit(bin, &dir, &["run"]);
+    assert_eq!(code, Some(0), "{output}");
+    [1, 2, 3].map(|n| {
+        let file = find_file(&dir.join("artifacts"), &format!("screenshot-{n}.png"))
+            .unwrap_or_else(|| panic!("no screenshot {n}: {output}"));
+        std::fs::read(file).expect("the screenshot")
+    })
+}
+
+/// The width and height in the header of a PNG.
+fn png_size(png: &[u8]) -> (u32, u32) {
+    assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"), "not a PNG");
+    let number = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().expect("4 bytes"));
+    (number(16), number(20))
+}
+
+#[test]
+fn the_window_and_the_screenshot_on_chrome() {
+    let bin = require_stand!();
+    let site = start_site();
+    let [plain, again, noted] =
+        window_screenshots(&bin, "window-chrome", &site, "chrome", &browser_url());
+    // The window of Chrome is the outer one: only the width is the page's.
+    assert_eq!(png_size(&plain).0, WINDOW.0);
+    assert!(plain == again, "two shots of an unchanged page differ");
+    assert!(plain != noted, "the note is not in the screenshot");
+}
+
+#[test]
+fn the_window_and_the_screenshot_on_obscura() {
+    let Some((bin, url)) = obscura_stand() else {
+        return;
+    };
+    let site = start_site();
+    let [plain, again, noted] = window_screenshots(&bin, "window-obscura", &site, "obscura", &url);
+    assert_eq!(png_size(&plain), WINDOW);
+    assert!(plain == again, "two shots of an unchanged page differ");
+    assert!(plain != noted, "the note is not in the screenshot");
 }
