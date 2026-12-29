@@ -48,7 +48,7 @@ pub(super) const CONNECTED: &str = "function() { return this.isConnected; }";
 /// What a command about a handle that means nothing any more reads as.
 pub(super) fn element_error(doing: &str, error: String) -> Error {
     if error.contains("Could not find object with given id") {
-        Error::Failed(format!("{doing}: {STALE}"))
+        Error::Stale(format!("{doing}: {STALE}"))
     } else {
         Error::Failed(error)
     }
@@ -133,7 +133,7 @@ impl Cdp {
             .call("Runtime.callFunctionOn", &params)
             .map_err(|e| element_error(doing, e))?;
         if reply["result"]["value"] == "stale" {
-            return Err(Error::Failed(format!("{doing}: {STALE}")));
+            return Err(Error::Stale(format!("{doing}: {STALE}")));
         }
         found(&reply)
     }
@@ -182,7 +182,7 @@ impl Cdp {
         let params = json!({"functionDeclaration": declaration, "arguments": arguments});
         match self.on_element(element, doing, params)?.get_mut(0) {
             Some(value) => Ok(value.take()),
-            None => Err(Error::Failed(format!("{doing}: {STALE}"))),
+            None => Err(Error::Stale(format!("{doing}: {STALE}"))),
         }
     }
 
@@ -232,7 +232,7 @@ impl Cdp {
         let params = json!({"functionDeclaration": ATTRIBUTE, "arguments": [{"value": name}]});
         match self.on_element(element, &doing, params)?.get(0) {
             Some(value) => Ok(value.as_str().map(str::to_string)),
-            None => Err(Error::Failed(format!("{doing}: {STALE}"))),
+            None => Err(Error::Stale(format!("{doing}: {STALE}"))),
         }
     }
 
@@ -241,7 +241,7 @@ impl Cdp {
         let params = json!({"functionDeclaration": CONNECTED});
         // `DOM.getOuterHTML` answers for a removed element too.
         if self.on_element(element, doing, params)? != true {
-            return Err(Error::Failed(format!("{doing}: {STALE}")));
+            return Err(Error::Stale(format!("{doing}: {STALE}")));
         }
         let reply = self
             .call("DOM.getOuterHTML", &json!({"objectId": element.id}))

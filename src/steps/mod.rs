@@ -61,6 +61,8 @@ impl Request {
 enum Status {
     NotYet,
     Fatal,
+    /// Fatal, except to an assertion, which looks again.
+    Stale,
 }
 
 struct Fail {
@@ -84,7 +86,23 @@ fn not_yet(error: impl Into<String>) -> Fail {
 
 impl From<backend::Error> for Fail {
     fn from(e: backend::Error) -> Self {
-        fatal(e.to_string())
+        let status = match e {
+            backend::Error::Stale(_) => Status::Stale,
+            backend::Error::InvalidSelector(_) | backend::Error::Failed(_) => Status::Fatal,
+        };
+        Fail {
+            status,
+            error: e.to_string(),
+        }
+    }
+}
+
+impl Fail {
+    fn retried_if_stale(mut self) -> Self {
+        if self.status == Status::Stale {
+            self.status = Status::NotYet;
+        }
+        self
     }
 }
 
@@ -126,7 +144,7 @@ pub fn route(instance: &Instance, index: u32, req: &Request) -> String {
             let diagnostics = evidence(instance, req);
             match status {
                 Status::NotYet => reply::not_yet(&error, &diagnostics),
-                Status::Fatal => reply::fatal(&error, &diagnostics),
+                Status::Fatal | Status::Stale => reply::fatal(&error, &diagnostics),
             }
         }
     }
@@ -168,7 +186,9 @@ fn look(instance: &Instance, lookup: &Lookup) -> Result<Option<Element>, Fail> {
 fn run(instance: &Instance, index: u32, req: &Request) -> Result<Map<String, Value>, Fail> {
     match index {
         0..=14 => run_action(instance, index, req),
-        15..=25 => run_assertion(instance, index, req).map(|()| Map::new()),
+        15..=25 => run_assertion(instance, index, req)
+            .map(|()| Map::new())
+            .map_err(Fail::retried_if_stale),
         26..=31 => run_browser_log(instance, index, req),
         32 | 33 => run_dom_dump(instance, index, req).map(|()| Map::new()),
         other => Err(unknown_step(other)),

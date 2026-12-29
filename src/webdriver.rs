@@ -68,6 +68,10 @@ impl Error {
         matches!(self, Self::Protocol { error, .. } if error == "no such element")
     }
 
+    pub fn is_stale(&self) -> bool {
+        matches!(self, Self::Protocol { error, .. } if error == "stale element reference")
+    }
+
     pub fn is_invalid_selector(&self) -> bool {
         matches!(self, Self::Protocol { error, .. } if error == "invalid selector")
     }

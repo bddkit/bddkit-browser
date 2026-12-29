@@ -145,7 +145,12 @@ fn a_stale_element_names_what_was_being_done() {
             };
             let (stub, handle, dir) = open(state, quiet());
             let r = dispatch(handle, index, args, None, dir.path());
-            assert_eq!(r["status"], "fatal", "{stale:?}: {r}");
+            let status = if [VISIBLE, FIELD_CONTAINS, CHECKED].contains(&index) {
+                "not_yet"
+            } else {
+                "fatal"
+            };
+            assert_eq!(r["status"], status, "{stale:?}: {r}");
             assert_eq!(
                 error_of(&r),
                 format!("{doing}: stale element: it is no longer on the page"),
