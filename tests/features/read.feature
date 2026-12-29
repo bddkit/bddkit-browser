@@ -89,6 +89,28 @@ Feature: element text, visibility and state mean the same on every browser
       | #reader-only |
       | #not-there |
 
+  Scenario Outline: <selector> is within what clips it
+    Given I am on "/clip"
+    Then the "<selector>" element should be visible
+
+    Examples:
+      | selector |
+      | #inside |
+      | #in-grandparent |
+      | #deep-inside |
+
+  Scenario Outline: <selector> is cut off
+    Given I am on "/clip"
+    Then the "<selector>" element should not be visible
+
+    Examples:
+      | selector |
+      | #outside |
+      | #in-panel |
+      | #on-bottom |
+      | #on-right |
+      | #deep-outside |
+
   Scenario: the live state, not the attribute
     Then the "Name" field should contain "typed by the page"
     And the "Country" field should contain "ee"

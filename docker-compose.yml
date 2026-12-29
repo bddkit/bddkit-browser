@@ -21,6 +21,6 @@ services:
   # for the port itself. `--allow-file-access` is for the step that attaches a
   # file: Obscura reads it itself, from its own file system.
   obscura:
-    image: h4ckf0r0day/obscura:0.2.9
+    image: h4ckf0r0day/obscura:0.3.0
     network_mode: host
     command: serve --host 127.0.0.1 --port 9222 --allow-private-network --allow-file-access

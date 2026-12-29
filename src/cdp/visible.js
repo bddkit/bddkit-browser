@@ -7,7 +7,8 @@
 // and typed into.
 let opacityHides = true;
 
-// One `getComputedStyle` per element: on Obscura it is the dear part.
+// One `getComputedStyle` per element: on Obscura it is the dear part, as 0.3.0
+// scans the page for running animations on every one.
 const styles = new Map();
 const css = (e, property) => {
   if (!styles.has(e)) styles.set(e, getComputedStyle(e));
@@ -37,7 +38,7 @@ const attributeOf = (e, name) => (e.getAttribute(name) ? ` ${name}="${e.getAttri
 // How an error names an element.
 const tag = (e) => `<${e.localName}${attributeOf(e, 'id')}${attributeOf(e, 'class')}>`;
 
-// `:disabled` on 0.2.9 misses a `fieldset`, so the walk is ours.
+// `:disabled` on 0.3.0 misses a `fieldset`, so the walk is ours.
 const offByFieldset = (n) => {
   for (let parent = n.parentElement; parent; n = parent, parent = parent.parentElement) {
     if (parent.localName === 'fieldset' && parent.hasAttribute('disabled') && n !== [...parent.children].find((c) => c.localName === 'legend')) return true;
@@ -115,10 +116,29 @@ const cutOff = (e, rect, fixed) => {
 
 const beyondScroll = (rect) => rect.left >= scrollSize.width - pageScroll.x || rect.right >= scrollSize.height - pageScroll.y;
 
+// Does the box of `e` lie inside the box of every ancestor up to the body? Then
+// none of them can cut it off, and none is asked for its `overflow`. The two
+// strict comparisons keep out a box of no width or height on the right or
+// bottom edge of its parent, which `cutOff` counts as cut off.
+// One exception: a scroller at a negative scroll offset can hide a box inside its
+// own. Obscura 0.3.0 keeps the offset at 0.
+const inside = new Map();
+const within = (e) => {
+  if (e === document.body) return true;
+  if (!inside.has(e)) inside.set(e, isWithin(e));
+  return inside.get(e);
+};
+const isWithin = (e) => {
+  const parent = parentOf(e);
+  if (!parent) return false;
+  const [r, p] = [rectOf(e), rectOf(parent)];
+  return p.width > 0 && p.height > 0 && r.left >= p.left && r.left < p.right && r.right <= p.right && r.top >= p.top && r.top < p.bottom && r.bottom <= p.bottom && within(parent);
+};
+
 const overflowed = (e) => {
   const rect = rectOf(e);
   // The usual page, spared the walk: nothing around clips, and it is on it.
-  if (!mayClip(parentOf(e)) && !beyondScroll(rect) && rect.right + pageScroll.x >= 0 && rect.bottom + pageScroll.y >= 0) return false;
+  if (!mayClip(within(e) ? document.body : parentOf(e)) && !beyondScroll(rect) && rect.right + pageScroll.x >= 0 && rect.bottom + pageScroll.y >= 0) return false;
   return cutOff(e, rect, false);
 };
 
