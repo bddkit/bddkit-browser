@@ -29,12 +29,16 @@ pub struct NetworkEntry {
 pub struct Buffers {
     pub console: Vec<ConsoleEntry>,
     pub network: Vec<NetworkEntry>,
+    /// The text of the CDP exception the last console event was, when it was
+    /// one: a `console.error` that repeats it is the same failure.
+    pub thrown: Option<String>,
 }
 
 impl Buffers {
     pub fn clear(&mut self) {
         self.console.clear();
         self.network.clear();
+        self.thrown = None;
     }
 
     pub fn errors(&self) -> impl Iterator<Item = &ConsoleEntry> {

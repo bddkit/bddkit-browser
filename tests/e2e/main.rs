@@ -90,6 +90,8 @@ macro_rules! require_stand {
     };
 }
 
+mod uncaught;
+
 fn cargo() -> Command {
     let mut c = Command::new(env!("CARGO"));
     c.current_dir(env!("CARGO_MANIFEST_DIR"));

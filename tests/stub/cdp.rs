@@ -13,6 +13,7 @@ use axum::response::{IntoResponse, Response};
 use super::*;
 
 mod click;
+mod console;
 mod fill;
 mod find;
 mod pages;
@@ -42,6 +43,10 @@ pub struct CdpState {
     pub html: String,
     /// The JSON the page writes of a script's result.
     pub script_result: Option<&'static str>,
+    /// Events the page holds back until it is waited on.
+    pub on_wait: Vec<Value>,
+    /// How the next waits are refused, in order.
+    pub wait_refusals: std::collections::VecDeque<&'static str>,
     /// The first lookups that find nothing.
     pub absent: usize,
     /// The evaluator refuses the expression.
@@ -263,11 +268,12 @@ fn init_error(url: &str, extra: Value) -> String {
     r["error"].as_str().expect("error").to_string()
 }
 
-const OPEN: [&str; 9] = [
+const OPEN: [&str; 10] = [
     "Target.createBrowserContext",
     "Target.createTarget",
     "Target.attachToTarget",
     "Page.enable",
+    "Page.addScriptToEvaluateOnNewDocument",
     "Page.setLifecycleEventsEnabled",
     "Runtime.enable",
     "Network.enable",
@@ -530,6 +536,8 @@ pub const ON_CDP: &[u32] = &[
     DUMP_DOM,
     READ_ATTR,
     DUMP_DOM_OF,
+    DUMP_CONSOLE,
+    NO_CONSOLE_ERRORS,
     READ_TEXT,
     ELEMENT_CONTAINS,
     ELEMENT_NOT_CONTAINS,
@@ -556,8 +564,8 @@ pub const ON_CDP: &[u32] = &[
     NOTE_HIDE,
 ];
 
-/// The console and network steps read the buffers and never touch the page:
-/// without the refusal "no console errors" would pass on a page nobody read.
+/// The network steps read the buffers and never touch the page: without the
+/// refusal they would judge a redirected request by its final address.
 #[test]
 fn an_unsupported_step_fails_fatal_and_sends_nothing() {
     let _guard = serial();

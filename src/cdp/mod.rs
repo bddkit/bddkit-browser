@@ -35,6 +35,12 @@ const TO_JSON: &str = "value => JSON.stringify(value, (key, v) => {
   return v instanceof NodeList || v instanceof HTMLCollection ? Array.from(v) : v;
 })";
 
+/// Goes to every new page, ahead of the page's own scripts.
+const LISTENER: &str = include_str!("listener.js");
+
+/// One turn of the page's event loop.
+const TURN: &str = "new Promise(r => setTimeout(r, 0))";
+
 /// One scenario's browser context and the page in it.
 struct Page {
     context: String,
@@ -113,6 +119,10 @@ fn attach(
     connection.record_session(&session);
     for (method, params) in [
         ("Page.enable", json!({})),
+        (
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({"source": LISTENER}),
+        ),
         ("Page.setLifecycleEventsEnabled", json!({"enabled": true})),
         ("Runtime.enable", json!({})),
         ("Network.enable", json!({})),
@@ -273,6 +283,22 @@ impl Cdp {
         base64::engine::general_purpose::STANDARD
             .decode(data)
             .map_err(|e| format!("Page.captureScreenshot: the screenshot is not base64: {e}"))
+    }
+
+    /// Obscura holds events back while the page waits on a timer, and one turn
+    /// of its event loop lets them out. A page that never gives one, with a
+    /// fake `setTimeout`, is no error; one that was left meanwhile is waited
+    /// for once more.
+    pub fn settle(&self) -> Result<(), String> {
+        let params = json!({"expression": TURN, "awaitPromise": true, "timeout": 1000});
+        let mut outcome = self.run(&params);
+        if matches!(&outcome, Err(e) if e.contains("Execution context was destroyed")) {
+            outcome = self.run(&params);
+        }
+        match outcome {
+            Err(e) if !e.contains("promise did not settle within") => Err(e),
+            _ => Ok(()),
+        }
     }
 
     /// Asks the page for nothing: the events an earlier command caused are in

@@ -21,6 +21,8 @@ use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
 
+mod errors;
+
 #[derive(Default)]
 struct App {
     orders: Mutex<HashMap<String, String>>,
@@ -268,6 +270,7 @@ fn router() -> Router {
         .route("/slow", get(slow))
         .route("/live", get(live))
         .route("/ws", get(ws))
+        .merge(errors::routes())
         .with_state(Arc::new(App::default()))
 }
 

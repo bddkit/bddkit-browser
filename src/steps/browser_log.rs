@@ -9,10 +9,12 @@ use crate::instance::Instance;
 
 fn with_buffers<T>(instance: &Instance, f: impl FnOnce(&Buffers) -> T) -> Result<T, Fail> {
     instance.backend.require_events()?;
+    // Before the lock: the thread that reads the reply takes it for events.
+    instance.backend.settle_events()?;
     let guard = instance
         .buffers
         .lock()
-        .map_err(|_| fatal("the BiDi buffers are poisoned"))?;
+        .map_err(|_| fatal("the event buffers are poisoned"))?;
     Ok(f(&guard))
 }
 
