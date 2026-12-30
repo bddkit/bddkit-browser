@@ -21,6 +21,7 @@ use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
 
+mod differs;
 mod errors;
 mod network;
 
@@ -271,6 +272,7 @@ fn router() -> Router {
         .route("/slow", get(slow))
         .route("/live", get(live))
         .route("/ws", get(ws))
+        .merge(differs::routes())
         .merge(errors::routes())
         .merge(network::routes())
         .with_state(Arc::new(App::default()))

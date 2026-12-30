@@ -50,6 +50,9 @@ pub const OBSCURA_ONLY: &[&str] = &[
     "tests/features/unseen_obscura.feature",
     // Where Obscura shows the final status of a redirected request.
     "tests/features/network_obscura.feature",
+    // The rows of the first table of docs/obscura.md, with the tagged
+    // scenarios of the files above.
+    "tests/features/differs_obscura.feature",
 ];
 
 /// Every scenario fails at step 29, on both browsers, run by a test of its own.

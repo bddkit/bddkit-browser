@@ -488,6 +488,8 @@ fn features_pass(bin: &Path, dir: &Path, args: &[&str]) {
     run.extend(args);
     let (code, output) = bddkit(bin, dir, &run);
     assert_eq!(code, Some(0), "{output}");
+    // Which files ran, with how many scenarios, in the log of a green run.
+    eprintln!("{output}");
     let dumps = dom_dumps(&dir.join("artifacts"));
     assert!(
         dumps

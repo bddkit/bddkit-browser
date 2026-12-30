@@ -66,4 +66,27 @@ pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
             get(|| async { Redirect::temporary("/pixel.svg") }),
         )
         .route("/network/upload", post(upload))
+        // A script of the HTML that moved.
+        .route(
+            "/network/old-script",
+            get(|| async { text_page("Old script", "<script src=\"/network/old.js\"></script>") }),
+        )
+        .route(
+            "/network/old.js",
+            get(|| async { Redirect::temporary("/errors.js/empty") }),
+        )
+        // A form answered 307: the browser sends the POST again.
+        .route(
+            "/network/again",
+            get(|| async {
+                text_page(
+                    "Again",
+                    "<form method=\"post\" action=\"/network/resend\"><button>Send again</button></form>",
+                )
+            }),
+        )
+        .route(
+            "/network/resend",
+            post(|| async { Redirect::temporary("/network/data") }),
+        )
 }

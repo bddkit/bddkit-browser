@@ -70,6 +70,9 @@ fn case(name: &str) -> Option<&'static str> {
         "silenced" => {
             "<script>console.error = () => {}; setTimeout(() => { throw new Error('silenced boom') })</script>"
         }
+        "silenced-listener" => {
+            "<script>console.error = () => {}; document.body.addEventListener('x', () => { throw new Error('silenced listener boom') }); document.body.dispatchEvent(new Event('x'))</script>"
+        }
         "module-syntax" => "<script type=module src='/errors.js/bad-syntax'></script>",
         "module-export" => "<script type=module src='/errors.js/bad-import'></script>",
         "iframe-throw" => {
