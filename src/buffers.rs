@@ -23,6 +23,13 @@ pub struct NetworkEntry {
     pub status: Option<u16>,
     pub response_headers: Vec<(String, String)>,
     pub completed_at: Option<u64>,
+    /// Where the request was sent on to. Set by the CDP side only, where the
+    /// status of the redirect itself is never told.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub redirected_to: Option<String>,
+    /// No answer will come, and the backend may use the id again.
+    #[serde(skip)]
+    pub failed: bool,
 }
 
 #[derive(Debug, Default)]

@@ -126,6 +126,16 @@ fn attach(
         ("Page.setLifecycleEventsEnabled", json!({"enabled": true})),
         ("Runtime.enable", json!({})),
         ("Network.enable", json!({})),
+        // With `Network` alone Obscura reports a request once it is answered,
+        // and a redirected one under its final address. It makes no request of
+        // this type, so nothing is paused and nothing has to be answered, but
+        // every request is now reported as it is sent. If it ever matches the
+        // type in the other place too, those events stop without an error:
+        // the request that is never answered, in `tests/e2e`, guards this.
+        (
+            "Fetch.enable",
+            json!({"patterns": [{"urlPattern": "*", "resourceType": "CSPViolationReport"}]}),
+        ),
         ("DOM.enable", json!({})),
     ] {
         connection.call(method, &params, Some(&session))?;

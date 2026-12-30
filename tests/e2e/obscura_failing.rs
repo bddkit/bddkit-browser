@@ -386,3 +386,35 @@ fn obscura_fails_on_an_error_in_the_console() {
         "1 error(s) in the browser console:\n[javascript] Error: inline boom",
     );
 }
+
+#[test]
+fn obscura_fails_on_a_request_that_was_not_sent() {
+    obscura_scenario_fails("step30-method", r#"no DELETE request to "/login" yet"#);
+    obscura_scenario_fails("step30-path", r#"no GET request to "/nowhere" yet"#);
+}
+
+#[test]
+fn obscura_fails_on_another_status() {
+    obscura_scenario_fails(
+        "step31",
+        r#"the last GET request to "/login" answered 200, expected 500"#,
+    );
+}
+
+/// What a step that asks for the status of the login's redirect is told.
+const REDIRECTED: &str = r#"the POST request to "/login" was redirected to "/dashboard"; Obscura does not tell the status of a redirect"#;
+
+#[test]
+fn obscura_fails_on_the_status_of_a_redirected_request() {
+    obscura_scenario_fails("step31-redirected", REDIRECTED);
+    obscura_scenario_fails("step28-redirected", REDIRECTED);
+}
+
+/// Obscura reports a redirected `fetch` another way than a navigation.
+#[test]
+fn obscura_fails_on_the_status_of_a_redirected_fetch() {
+    obscura_scenario_fails(
+        "step31-fetch-redirected",
+        r#"the POST request to "/network/post" was redirected to "/network/landing""#,
+    );
+}

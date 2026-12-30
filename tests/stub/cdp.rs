@@ -16,6 +16,7 @@ mod click;
 mod console;
 mod fill;
 mod find;
+mod network;
 mod pages;
 mod read;
 mod script;
@@ -268,7 +269,7 @@ fn init_error(url: &str, extra: Value) -> String {
     r["error"].as_str().expect("error").to_string()
 }
 
-const OPEN: [&str; 10] = [
+const OPEN: [&str; 11] = [
     "Target.createBrowserContext",
     "Target.createTarget",
     "Target.attachToTarget",
@@ -277,6 +278,7 @@ const OPEN: [&str; 10] = [
     "Page.setLifecycleEventsEnabled",
     "Runtime.enable",
     "Network.enable",
+    "Fetch.enable",
     "DOM.enable",
     "Emulation.setDeviceMetricsOverride",
 ];
@@ -524,8 +526,8 @@ fn probe_fails_without_a_product_name_or_a_version_and_still_closes() {
     }
 }
 
-/// The steps that run on a CDP session; `steps::route` refuses the others.
-/// `coverage` demands e2e scenarios for every one of these.
+/// The steps that run on a CDP session: all of them. `coverage` demands e2e
+/// scenarios for every one of these.
 pub const ON_CDP: &[u32] = &[
     AM_ON,
     RELOAD,
@@ -537,7 +539,11 @@ pub const ON_CDP: &[u32] = &[
     READ_ATTR,
     DUMP_DOM_OF,
     DUMP_CONSOLE,
+    DUMP_NETWORK,
+    READ_STATUS,
     NO_CONSOLE_ERRORS,
+    SENT_REQUEST,
+    LAST_STATUS,
     READ_TEXT,
     ELEMENT_CONTAINS,
     ELEMENT_NOT_CONTAINS,
@@ -564,27 +570,13 @@ pub const ON_CDP: &[u32] = &[
     NOTE_HIDE,
 ];
 
-/// The network steps read the buffers and never touch the page: without the
-/// refusal they would judge a redirected request by its final address.
 #[test]
-fn an_unsupported_step_fails_fatal_and_sends_nothing() {
-    let _guard = serial();
-    let stub = start_cdp(CdpState::default());
-    let handle = init_cdp(&stub.ws(), json!({}));
-    let dir = artifacts();
+fn every_step_runs_on_cdp() {
     let steps = take(bddkit_browser::bddkit_list_steps());
     let count = u32::try_from(steps.as_array().expect("an array").len()).expect("fits");
-    for index in (0..count).filter(|i| !ON_CDP.contains(i)) {
-        let r = dispatch(handle, index, &["1", "2", "3"], Some("doc"), dir.path());
-        assert_eq!(r["status"], "fatal", "step {index}: {r}");
-        assert_eq!(
-            r["error"],
-            format!("step {index} is not supported on obscura yet"),
-            "{r}"
-        );
-    }
-    assert_eq!(stub.methods(), OPEN);
-    drop_instance(handle);
+    let mut on_cdp = ON_CDP.to_vec();
+    on_cdp.sort_unstable();
+    assert_eq!(on_cdp, (0..count).collect::<Vec<_>>());
 }
 
 #[test]

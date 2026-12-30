@@ -22,6 +22,7 @@ use serde_json::json;
 use std::sync::Arc;
 
 mod errors;
+mod network;
 
 #[derive(Default)]
 struct App {
@@ -271,6 +272,7 @@ fn router() -> Router {
         .route("/live", get(live))
         .route("/ws", get(ws))
         .merge(errors::routes())
+        .merge(network::routes())
         .with_state(Arc::new(App::default()))
 }
 

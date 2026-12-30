@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use serde_json::Value;
+use url::Url;
 
 use crate::buffers::{Buffers, ConsoleEntry, NetworkEntry};
 
@@ -18,6 +19,13 @@ fn millis(value: &Value, per_second: f64) -> u64 {
         .ok()
         .and_then(|d| u64::try_from(d.as_millis()).ok())
         .unwrap_or(0)
+}
+
+/// The URL as it was sent: without its fragment.
+fn sent(url: &str) -> Option<Url> {
+    let mut url = Url::parse(url).ok()?;
+    url.set_fragment(None);
+    Some(url)
 }
 
 fn headers(value: &Value) -> Vec<(String, String)> {
@@ -110,51 +118,111 @@ impl Buffers {
         });
     }
 
-    /// Folds one CDP event in. Anything but the four read here is ignored.
+    /// The most recent request with the id the event is about.
+    fn request(&self, params: &Value) -> Option<usize> {
+        let id = params["requestId"].as_str()?;
+        self.network.iter().rposition(|e| e.request_id == id)
+    }
+
+    fn apply_request(&mut self, params: &Value) {
+        let url = text(&params["request"]["url"]);
+        // Obscura sends a `fetch` that is redirected again under its id.
+        if let Some(i) = self.request(params) {
+            let before = &mut self.network[i];
+            if before.status.is_none() && !before.failed {
+                before.redirected_to = Some(url.clone());
+            }
+        }
+        self.network.push(NetworkEntry {
+            request_id: text(&params["requestId"]),
+            method: text(&params["request"]["method"]),
+            url,
+            request_headers: headers(&params["request"]["headers"]),
+            started_at: millis(&params["wallTime"], 1.0),
+            status: None,
+            response_headers: Vec::new(),
+            completed_at: None,
+            redirected_to: None,
+            failed: false,
+        });
+    }
+
+    /// A response of another address than the request's is what is left of a
+    /// redirect of a navigation: the status is the final one, so it goes to an
+    /// entry of the final address, right after the request's own.
+    fn apply_response(&mut self, params: &Value) {
+        let Some(i) = self.request(params) else {
+            return;
+        };
+        let response = &params["response"];
+        let status = response["status"]
+            .as_u64()
+            .and_then(|s| u16::try_from(s).ok());
+        let response_headers = headers(&response["headers"]);
+        // ponytail: Obscura's `timestamp` is wall time; a browser with a
+        // monotonic one needs the offset from `wallTime`.
+        let completed_at = Some(millis(&params["timestamp"], 1.0));
+        let entry = &mut self.network[i];
+        let url = text(&response["url"]);
+        match (sent(&entry.url), sent(&url)) {
+            (Some(asked), Some(answered)) if asked != answered => {
+                entry.redirected_to = Some(url.clone());
+                let last = NetworkEntry {
+                    request_id: entry.request_id.clone(),
+                    // Obscura does not name it, and it is wrong after a 307
+                    // or 308 to a `POST`.
+                    method: "GET".to_string(),
+                    url,
+                    request_headers: Vec::new(),
+                    started_at: entry.started_at,
+                    status,
+                    response_headers,
+                    completed_at,
+                    redirected_to: None,
+                    failed: false,
+                };
+                self.network.insert(i + 1, last);
+            }
+            _ => {
+                entry.status = status;
+                entry.response_headers = response_headers;
+                entry.completed_at = completed_at;
+            }
+        }
+    }
+
+    /// Folds one CDP event in. Anything but the five read here is ignored.
     pub fn apply_cdp(&mut self, event: &Value) {
         let params = &event["params"];
         match event["method"].as_str() {
             Some("Runtime.consoleAPICalled") => self.apply_console(params),
-            Some("Runtime.exceptionThrown") => {
-                let details = &params["exceptionDetails"];
-                let thrown = details["exception"]["description"]
-                    .as_str()
-                    .or_else(|| details["text"].as_str())
-                    .unwrap_or("");
-                // Chrome does not say it for a thrown value that is no `Error`.
-                let thrown = thrown.strip_prefix("Uncaught ").unwrap_or(thrown);
-                self.thrown = Some(thrown.to_string());
-                self.console.push(ConsoleEntry {
-                    level: "error".to_string(),
-                    text: thrown.to_string(),
-                    source: "javascript".to_string(),
-                    timestamp: millis(&params["timestamp"], 1000.0),
-                });
-            }
-            Some("Network.requestWillBeSent") => self.network.push(NetworkEntry {
-                request_id: text(&params["requestId"]),
-                method: text(&params["request"]["method"]),
-                url: text(&params["request"]["url"]),
-                request_headers: headers(&params["request"]["headers"]),
-                started_at: millis(&params["wallTime"], 1.0),
-                status: None,
-                response_headers: Vec::new(),
-                completed_at: None,
-            }),
-            Some("Network.responseReceived") => {
-                let id = params["requestId"].as_str().unwrap_or("");
-                if let Some(entry) = self.network.iter_mut().rev().find(|e| e.request_id == id) {
-                    entry.status = params["response"]["status"]
-                        .as_u64()
-                        .and_then(|s| u16::try_from(s).ok());
-                    entry.response_headers = headers(&params["response"]["headers"]);
-                    // ponytail: Obscura's `timestamp` is wall time; a browser
-                    // with a monotonic one needs the offset from `wallTime`.
-                    entry.completed_at = Some(millis(&params["timestamp"], 1.0));
+            Some("Runtime.exceptionThrown") => self.apply_exception(params),
+            Some("Network.requestWillBeSent") => self.apply_request(params),
+            Some("Network.responseReceived") => self.apply_response(params),
+            Some("Network.loadingFailed") => {
+                if let Some(i) = self.request(params) {
+                    self.network[i].failed = true;
                 }
             }
             _ => {}
         }
+    }
+
+    fn apply_exception(&mut self, params: &Value) {
+        let details = &params["exceptionDetails"];
+        let thrown = details["exception"]["description"]
+            .as_str()
+            .or_else(|| details["text"].as_str())
+            .unwrap_or("");
+        // Chrome does not say it for a thrown value that is no `Error`.
+        let thrown = thrown.strip_prefix("Uncaught ").unwrap_or(thrown);
+        self.thrown = Some(thrown.to_string());
+        self.console.push(ConsoleEntry {
+            level: "error".to_string(),
+            text: thrown.to_string(),
+            source: "javascript".to_string(),
+            timestamp: millis(&params["timestamp"], 1000.0),
+        });
     }
 }
 

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Network — bddkit demo</title></head>
+<body>
+<h1>Network</h1>
+<form method="post" action="/network/post"><button>Post</button></form>
+<form method="post" action="/network/self"><button>Send to itself</button></form>
+<a href="/network/a">Two redirects</a>
+<button id="fetch" type="button">Fetch</button>
+<button id="fetch-redirected" type="button">Redirected fetch</button>
+<button id="hang" type="button">Hang</button>
+<button id="refuse" type="button">Refuse</button>
+<button id="image" type="button">Load image</button>
+<p id="out"></p>
+<form method="post" action="/network/upload" enctype="multipart/form-data">
+  <label for="upload-file">File</label>
+  <input id="upload-file" name="file" type="file">
+  <p id="size"></p>
+  <button>Upload</button>
+</form>
+<script>
+  const out = text => document.getElementById('out').textContent = text;
+  const on = (id, run) => document.getElementById(id).addEventListener('click', run);
+  on('fetch', async () => {
+    await fetch('/network/data');
+    await fetch('/network/data', { method: 'POST' });
+    await fetch('/network/missing');
+    await fetch('/network/broken');
+    out('fetched');
+  });
+  on('fetch-redirected', async () => {
+    await fetch('/network/post', { method: 'POST' });
+    out('landed');
+  });
+  on('hang', () => fetch('/network/hang', { method: 'POST' }));
+  // A port nothing listens on, and none of those a browser blocks.
+  on('refuse', () => fetch('http://127.0.0.1:65321/network/refused', { mode: 'no-cors' }).catch(() => out('refused')));
+  on('image', () => {
+    const image = new Image();
+    image.onload = () => out('loaded');
+    image.src = '/network/old.svg';
+  });
+  document.getElementById('upload-file').addEventListener('change', e => {
+    document.getElementById('size').textContent = e.target.files[0].size;
+  });
+</script>
+</body>
+</html>

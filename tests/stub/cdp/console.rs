@@ -157,7 +157,7 @@ fn a_closed_socket_fails_the_console_step() {
 }
 
 #[test]
-fn the_failure_dump_has_the_console_and_no_network() {
+fn the_failure_dump_has_the_console_and_the_network() {
     let _guard = serial();
     let state = CdpState {
         on_wait: vec![logged("error", "boom")],
@@ -170,6 +170,6 @@ fn the_failure_dump_has_the_console_and_no_network() {
         dump.contains("\"Console\"") && dump.contains("boom"),
         "{dump}"
     );
-    assert!(!dump.contains("\"Network\""), "{dump}");
+    assert!(dump.contains("\"Network\""), "{dump}");
     drop_instance(handle);
 }

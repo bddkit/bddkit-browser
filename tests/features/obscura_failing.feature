@@ -274,3 +274,42 @@ Feature: failures on purpose, one scenario for each step that can fail on Obscur
   Scenario: an error in the console
     Given I am on "/errors/inline"
     Then the browser console should have no errors
+
+  @step30-method
+  Scenario: a request with another method
+    Given I am on "/login"
+    Then the browser should have sent a "DELETE" request to "/login"
+
+  @step30-path
+  Scenario: a request to another path
+    Given I am on "/login"
+    Then the browser should have sent a "GET" request to "/nowhere"
+
+  @step31
+  Scenario: another status
+    Given I am on "/login"
+    Then the last request to "/login" should have status "500"
+
+  @step31-redirected
+  Scenario: the status of a redirected request
+    Given I am on "/login"
+    And I fill in "email" with "ann@example.test"
+    And I fill in "password" with "secret"
+    And I press "Sign in"
+    Then the last request to "/login" should have status "200"
+
+  @step28-redirected
+  Scenario: reading the status of a redirected request
+    Given I am on "/login"
+    And I fill in "email" with "ann@example.test"
+    And I fill in "password" with "secret"
+    And I press "Sign in"
+    When I read the status of the last request to "/login" as "status"
+
+  @step31-fetch-redirected
+  Scenario: the status of a redirected fetch
+    Given I am on "/network"
+    When I press "Redirected fetch"
+    And I expect the next assertion to pass within "5" seconds
+    Then the page should contain "landed"
+    And the last request to "/network/post" should have status "200"
