@@ -269,3 +269,8 @@ Feature: failures on purpose, one scenario for each step that can fail on Obscur
   Scenario: a BigInt
     Given I am on "/profile"
     When I execute the script "return 1n"
+
+  @step29
+  Scenario: an error in the console
+    Given I am on "/errors/inline"
+    Then the browser console should have no errors

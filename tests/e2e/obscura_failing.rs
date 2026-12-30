@@ -378,3 +378,11 @@ fn obscura_fails_on_a_list_of_elements_as_a_script_result() {
 fn obscura_fails_on_a_bigint_as_a_script_result() {
     obscura_scenario_fails("script-bigint", "Do not know how to serialize a BigInt");
 }
+
+#[test]
+fn obscura_fails_on_an_error_in_the_console() {
+    obscura_scenario_fails(
+        "step29",
+        "1 error(s) in the browser console:\n[javascript] Error: inline boom",
+    );
+}

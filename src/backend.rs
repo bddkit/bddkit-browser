@@ -68,9 +68,6 @@ pub enum Backend {
     Cdp(Box<Cdp>),
 }
 
-/// What an operation a CDP session cannot do yet is told.
-const NOT_READY: &str = "not supported on obscura yet";
-
 /// A `WebDriver` classic session, and BiDi for its events when the driver
 /// offers it.
 pub struct WebDriver {
@@ -233,9 +230,16 @@ impl Backend {
                 "the session has no usable BiDi channel (the driver returned no webSocketUrl, or advertised one at wss://, which this version cannot connect to); the console and network steps need Chrome/Edge 116+, Firefox 129+, or a Grid that passes BiDi through over ws://"
                     .to_string(),
             )),
+            Self::WebDriver(_) | Self::Cdp(_) => Ok(()),
+        }
+    }
+
+    /// Brings the events the page holds back into the buffers, before they are
+    /// read.
+    pub fn settle_events(&self) -> Result<(), Error> {
+        match self {
             Self::WebDriver(_) => Ok(()),
-            // The buffers fill, but nothing shows them yet.
-            Self::Cdp(_) => Err(Error::Failed(NOT_READY.to_string())),
+            Self::Cdp(c) => c.settle().map_err(Error::Failed),
         }
     }
 

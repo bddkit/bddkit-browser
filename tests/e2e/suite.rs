@@ -16,6 +16,8 @@ pub const BOTH: &[&str] = &[
     "tests/features/pages.feature",
     "tests/features/reset.feature",
     "tests/features/script.feature",
+    // What must not fail step 29.
+    "tests/features/quiet.feature",
 ];
 
 #[allow(dead_code, reason = "the stub suite does not read it")]
@@ -41,7 +43,13 @@ pub const OBSCURA_ONLY: &[&str] = &[
     // A function or symbol result stores nothing, an `undefined` member is
     // left out and a `Date` is its ISO string.
     "tests/features/script_obscura.feature",
+    // What Obscura does not report, so step 29 passes where Chrome fails it.
+    "tests/features/unseen_obscura.feature",
 ];
+
+/// Every scenario fails at step 29, on both browsers, run by a test of its own.
+#[allow(dead_code, reason = "the stub suite does not read it")]
+pub const UNCAUGHT: &str = "tests/features/uncaught.feature";
 
 /// One scenario for each way a step fails on purpose, each run by its own test.
 pub const OBSCURA_FAILING: &str = "tests/features/obscura_failing.feature";

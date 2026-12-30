@@ -114,6 +114,14 @@ pub(super) fn answer(
     }
     let mut before = Vec::new();
     let mut after = Vec::new();
+    if params["expression"] == "new Promise(r => setTimeout(r, 0))" {
+        let refusal = st.wait_refusals.pop_front();
+        if refusal.is_none() {
+            before = std::mem::take(&mut st.on_wait);
+        }
+        let done = json!({"result": {"type": "undefined"}});
+        return (done, before, after, refusal);
+    }
     let result = match method {
         "Target.createBrowserContext" => {
             *contexts += 1;
@@ -379,12 +387,17 @@ fn a_failure_dump_has_the_page_the_dom_and_the_last_cdp_exchange() {
         .iter()
         .map(|d| d["title"].as_str().expect("title"))
         .collect();
-    assert_eq!(titles, ["Page", "Screenshot", "DOM", "CDP"], "{r}");
+    // The network is left out of the dump of a CDP session.
+    assert_eq!(
+        titles,
+        ["Page", "Screenshot", "DOM", "Console", "CDP"],
+        "{r}"
+    );
     assert_eq!(diagnostics[0]["content"], "http://app.test/login\nSign in");
     assert_eq!(diagnostics[1]["kind"], "image", "{r}");
     assert!(dir.path().join("screenshot-1.png").exists(), "{r}");
     assert!(dir.path().join("dom-1.html").exists(), "{r}");
-    let last = diagnostics[3]["content"].as_str().expect("content");
+    let last = diagnostics[4]["content"].as_str().expect("content");
     // The assertion's own exchange, not one the dump made.
     assert!(last.contains("document.title"), "{last}");
     drop_instance(handle);

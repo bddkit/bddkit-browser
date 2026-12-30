@@ -92,16 +92,26 @@ pub(super) fn evidence(
             Err(e) => out.push(Diagnostic::text("DOM", format!("not taken: {}", e.error))),
         }
     }
-    if instance.backend.require_events().is_ok()
-        && let Ok(b) = instance.buffers.lock()
+    let events = instance.backend.require_events().is_ok();
+    if events
+        && instance.config.on_failure.console
+        && let Err(e) = instance.backend.settle_events()
     {
+        out.push(Diagnostic::text(
+            "Console",
+            format!("may be incomplete: {e}"),
+        ));
+    }
+    if events && let Ok(b) = instance.buffers.lock() {
         if instance.config.on_failure.console {
             out.push(Diagnostic::json(
                 "Console",
                 &serde_json::to_value(&b.console).unwrap_or(Value::Null),
             ));
         }
-        if instance.config.on_failure.network {
+        // A CDP session does not show its network yet: a redirected request is
+        // recorded under its final address.
+        if instance.config.on_failure.network && !instance.backend.is_cdp() {
             out.push(Diagnostic::json(
                 "Network",
                 &serde_json::to_value(&b.network).unwrap_or(Value::Null),

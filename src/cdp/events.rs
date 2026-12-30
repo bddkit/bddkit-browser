@@ -40,32 +40,93 @@ fn argument(value: &Value) -> String {
     }
 }
 
+/// What Obscura puts ahead of an error it caught for the page, and `listener.js`
+/// ahead of a rejection: the error is the second argument.
+const CAUGHT_FOR_THE_PAGE: [&str; 9] = [
+    "Timer error:",
+    "Interval error:",
+    "Animation frame error:",
+    "Posted task error:",
+    "Canvas callback error:",
+    "Worker error:",
+    "message listener failed:",
+    "Dynamic inline script error:",
+    "bddkit:unhandledrejection",
+];
+
+/// Ahead of a throw in an inserted module, and of a script that did not load.
+const FETCH_ERROR: &str = "Dynamic script fetch error:";
+
+/// Whether what follows `FETCH_ERROR` says that the script did not load, which
+/// Chrome does not log. Anything else is an error of the page, whose own
+/// message may well contain `HTTP 404`.
+fn not_loaded(error: &str) -> bool {
+    let status = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    error.starts_with("Failed to fetch module ")
+        || error.starts_with("error sending request for url (")
+        || error.strip_prefix("HTTP ").is_some_and(status)
+        || error
+            .strip_prefix("Module ")
+            .and_then(|rest| rest.rsplit_once(" returned HTTP "))
+            .is_some_and(|(_, code)| status(code))
+}
+
+fn caught_for_the_page(first: &str) -> bool {
+    CAUGHT_FOR_THE_PAGE.contains(&first)
+        || (first.starts_with("Dynamic script error (") && first.ends_with("):"))
+}
+
 impl Buffers {
+    /// A `console.*` call. An error of the page reaches some of these rather
+    /// than `Runtime.exceptionThrown`: it gets the source `javascript`.
+    fn apply_console(&mut self, params: &Value) {
+        let level = match params["type"].as_str() {
+            Some("error" | "assert") => "error",
+            Some("warning") => "warn",
+            Some("debug" | "trace") => "debug",
+            _ => "info",
+        };
+        let args = params["args"].as_array().into_iter().flatten();
+        let mut args: Vec<String> = args.map(argument).collect();
+        let thrown = self.thrown.take();
+        let mut source = "console";
+        if level == "error" {
+            match args.as_slice() {
+                // A throw in a microtask is reported twice.
+                [only] if thrown.as_ref() == Some(only) => return,
+                [first, error] if first == FETCH_ERROR && not_loaded(error) => return,
+                [first, _] if first == FETCH_ERROR || caught_for_the_page(first) => {
+                    source = "javascript";
+                    args.remove(0);
+                }
+                _ => {}
+            }
+        }
+        self.console.push(ConsoleEntry {
+            level: level.to_string(),
+            text: args.join(" "),
+            source: source.to_string(),
+            timestamp: millis(&params["timestamp"], 1000.0),
+        });
+    }
+
     /// Folds one CDP event in. Anything but the four read here is ignored.
     pub fn apply_cdp(&mut self, event: &Value) {
         let params = &event["params"];
         match event["method"].as_str() {
-            Some("Runtime.consoleAPICalled") => {
-                let args = params["args"].as_array().into_iter().flatten();
-                self.console.push(ConsoleEntry {
-                    level: match params["type"].as_str() {
-                        Some("error" | "assert") => "error",
-                        Some("warning") => "warn",
-                        Some("debug" | "trace") => "debug",
-                        _ => "info",
-                    }
-                    .to_string(),
-                    text: args.map(argument).collect::<Vec<_>>().join(" "),
-                    source: "console".to_string(),
-                    timestamp: millis(&params["timestamp"], 1000.0),
-                });
-            }
+            Some("Runtime.consoleAPICalled") => self.apply_console(params),
             Some("Runtime.exceptionThrown") => {
                 let details = &params["exceptionDetails"];
-                let thrown = details["exception"]["description"].as_str();
+                let thrown = details["exception"]["description"]
+                    .as_str()
+                    .or_else(|| details["text"].as_str())
+                    .unwrap_or("");
+                // Chrome does not say it for a thrown value that is no `Error`.
+                let thrown = thrown.strip_prefix("Uncaught ").unwrap_or(thrown);
+                self.thrown = Some(thrown.to_string());
                 self.console.push(ConsoleEntry {
                     level: "error".to_string(),
-                    text: thrown.map_or_else(|| text(&details["text"]), str::to_string),
+                    text: thrown.to_string(),
                     source: "javascript".to_string(),
                     timestamp: millis(&params["timestamp"], 1000.0),
                 });
@@ -93,6 +154,63 @@ impl Buffers {
                 }
             }
             _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn console(args: &[&str]) -> Buffers {
+        let args: Vec<_> = args
+            .iter()
+            .map(|a| json!({"type": "string", "value": a}))
+            .collect();
+        let mut buffers = Buffers::default();
+        buffers.apply_cdp(&json!({"method": "Runtime.consoleAPICalled",
+            "params": {"type": "error", "args": args, "timestamp": 1.0}}));
+        buffers
+    }
+
+    fn entry(args: &[&str]) -> Option<(String, String)> {
+        let entry = console(args).console.pop()?;
+        Some((entry.source, entry.text))
+    }
+
+    #[test]
+    fn an_error_caught_for_the_page_is_the_pages_error() {
+        for first in CAUGHT_FOR_THE_PAGE
+            .into_iter()
+            .chain(["Dynamic script error (http://app.test/a.js):", FETCH_ERROR])
+        {
+            let expected = Some(("javascript".to_string(), "boom".to_string()));
+            assert_eq!(entry(&[first, "boom"]), expected, "{first}");
+            // Only as the first of exactly two arguments.
+            let kept = entry(&[first, "a", "b"]).expect("an entry");
+            assert_eq!(kept, ("console".to_string(), format!("{first} a b")));
+        }
+    }
+
+    #[test]
+    fn a_script_that_did_not_load_is_no_error_of_the_page() {
+        for dropped in [
+            "HTTP 404",
+            "Module http://app.test/a.js returned HTTP 500",
+            "Failed to fetch module http://app.test/a.js: refused",
+            "error sending request for url (http://app.test/a.js)",
+        ] {
+            assert_eq!(entry(&[FETCH_ERROR, dropped]), None, "{dropped}");
+        }
+        for kept in [
+            "the order service said HTTP 404",
+            "HTTP 404 from the order service",
+            "Module http://app.test/a.js returned HTTP 500, giving up",
+            "HTTP ",
+        ] {
+            assert!(entry(&[FETCH_ERROR, kept]).is_some(), "{kept}");
         }
     }
 }
