@@ -66,7 +66,7 @@ Navigation and waiting:
 
 - A navigation from a zero-delay timer or a quick `fetch` after a click is not always waited for.
 - After a click an iframe is not waited for, nor an image slower than about 2 s.
-- A chain of more than about 10 script navigations stops on the way, as in a long sign-on handover (`OBSCURA_NAV_CHAIN_LIMIT` raises the limit).
+- A chain of more than about 10 script navigations stops on the way, as in a long sign-on handover.
 - `javascript:` links do nothing.
 - A download, a CSV or a 204 answer replaces the page.
 - `<meta http-equiv=refresh>` is not followed.
