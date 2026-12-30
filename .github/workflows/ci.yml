@@ -145,6 +145,15 @@ jobs:
         env:
           BDDKIT_OBSCURA_URL: http://127.0.0.1:9222
         run: cargo test --locked --test e2e obscura -- --test-threads=1 --nocapture
+      # The `obscura` instance of the example config, as the README runs it.
+      - name: Examples on Obscura, the documented way
+        run: |
+          cargo build --locked --release
+          cargo run --locked --quiet --example site &
+          site=$!
+          trap 'kill $site' EXIT
+          timeout 60 sh -c 'until curl -sf http://localhost:3000 >/dev/null; do sleep 1; done'
+          DEFAULT_BROWSER=obscura bddkit run --config examples/browser.yaml
 
   e2e-firefox-managed:
     name: e2e on a managed Firefox

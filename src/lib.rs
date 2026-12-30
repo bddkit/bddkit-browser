@@ -1,5 +1,6 @@
 //! bddkit plugin serving the `browser` resource group: a real browser driven
-//! over WebDriver — classic HTTP for commands, BiDi for events. Written
+//! over WebDriver (classic HTTP for commands, BiDi for events), or Obscura over
+//! CDP. Written
 //! against docs/plugin-authoring.md; it must never need the host's source.
 
 mod backend;

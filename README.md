@@ -1,6 +1,6 @@
 # bddkit-browser
 
-A `bddkit` plugin that drives a real browser, headless or visible, over WebDriver — so a `.feature` file can click through a UI in the same scenario as the steps of the other plugins, such as the HTTP and database steps of the `api` and `db` plugins. Resource group: `browser`.
+A `bddkit` plugin that drives a real browser, headless or visible, over WebDriver, or [Obscura](#obscura) over CDP, so a `.feature` file can click through a UI in the same scenario as the steps of the other plugins, such as the HTTP and database steps of the `api` and `db` plugins. Resource group: `browser`.
 
 ## Building
 
@@ -12,7 +12,7 @@ The library is written to `target/release/`.
 
 ## Installing
 
-Tested against `bddkit` 0.7.0 (the version `ci.yml` pins for the end-to-end jobs); the examples and the tests need 0.7.0 or newer. The example suite also needs the `api` plugin (`bddkit plugin install api`). `bddkit plugin install browser` installs a release, and `bddkit plugin install` with no name installs every plugin a config with `resources.browser` needs. For a build of your own, point a plugin lock file at the built library, in one of:
+Tested against `bddkit` 0.8.3 (the version `ci.yml` pins for the end-to-end jobs); the examples and the tests need 0.7.0 or newer. The example suite also needs the `api` plugin (`bddkit plugin install api`). `bddkit plugin install browser` installs a release, and `bddkit plugin install` with no name installs every plugin a config with `resources.browser` needs. For a build of your own, point a plugin lock file at the built library, in one of:
 
 - `<directory of the --config file>/.bddkit/plugins.yaml` (project scope, takes precedence)
 - `~/.config/bddkit/plugins.yaml` (user scope)
@@ -32,8 +32,8 @@ plugin:
 
 Declare one or more named instances under `resources.browser` in the ordinary `bddkit` config. Two modes, chosen by whether `url` is set:
 
-- **Remote mode** — the browser already runs somewhere else: a Selenium Grid, a `selenium/standalone-*` container, a vendor cloud. Point `url` at it.
-- **Managed mode** — omit `url` and the plugin brings its own browser and matching driver through [Selenium Manager](https://github.com/SeleniumHQ/selenium_manager_artifacts) (the same tool Selenium's own language bindings use), starts the driver itself on a free port, and stops it when the instance closes. Unix only.
+- **Remote mode** — the browser already runs somewhere else: a Selenium Grid, a `selenium/standalone-*` container, a vendor cloud, an `obscura serve`. Point `url` at it.
+- **Managed mode** — omit `url` and the plugin brings its own browser and matching driver through [Selenium Manager](https://github.com/SeleniumHQ/selenium_manager_artifacts) (the same tool Selenium's own language bindings use), starts the driver itself on a free port, and stops it when the instance closes. Unix only, and not for Obscura.
 
 ```yaml
 resources:
@@ -44,7 +44,7 @@ resources:
       base_url: http://localhost:3000
       # optional:
       # headless: false                  (default true; or drive it from an env var: headless: ${BROWSER_HEADLESS:-true})
-      # window: 1280x800                 (default)
+      # window: 1280x800                 (default; the outer window, on Obscura the viewport)
       # find_timeout_secs: 5             (default; 0 disables the wait)
       # on_failure: screenshot,console   (default: screenshot,console,network; add dom for the page source; "none" writes nothing)
       # note: {text: auto, background: auto, x: 16, y: 16}   (default; `auto` picks a dark or light backing from the page under the note, any CSS colour overrides it)
@@ -64,8 +64,10 @@ default_browser: chrome
 
 | Key | Type | Required | Default |
 |---|---|---|---|
-| `browser` | string | yes | — (`chrome`, `firefox` or `edge`) |
-| `url` | string | no | none — set for remote mode, the WebDriver endpoint to connect to; omit for managed mode |
+| `browser` | string | yes | — (`chrome`, `firefox`, `edge` or `obscura`) |
+| `protocol` | string | no | `cdp` for `obscura`, `webdriver` for the others; no other pair is accepted |
+| `url` | string | no | none — set for remote mode, the WebDriver or CDP endpoint to connect to; omit for managed mode. Required for `obscura` |
+| `token` | string | no | none; `obscura` only, sent as `Authorization: Bearer <token>` |
 | `version` | string | no | `stable` — managed mode only; exclusive with `browser_path` |
 | `browser_path` | string | no | none — managed mode only; exclusive with `version` |
 | `offline` | boolean | no | `false` — managed mode only |
@@ -73,16 +75,16 @@ default_browser: chrome
 | `proxy` | string | no | none — managed mode only |
 | `mirror_url` | string | no | none — managed mode only |
 | `base_url` | string | no | none — required for a relative `I am on` / `I should be on` |
-| `headless` | boolean | no | `true` |
-| `window` | string | no | `1280x800` |
+| `headless` | boolean | no | `true`; refused with `obscura` |
+| `window` | string | no | `1280x800`; the size of the outer window, on `obscura` of the viewport |
 | `find_timeout_secs` | number | no | `5` |
 | `on_failure` | string | no | `screenshot,console,network` |
-| `capabilities` | mapping | no | `{}` |
+| `capabilities` | mapping | no | `{}`; refused with `obscura` |
 | `note` | mapping | no | `{text: auto, background: auto, x: 16, y: 16}`; see On-page notes |
-| `record` | boolean | no | `false`; remote mode only, see Session video |
+| `record` | boolean | no | `false`; remote mode only, not with `obscura`, see Session video |
 | `video` | mapping | no | none; required with `record: true`, see Session video |
 
-The plugin marks two values as secret: `video.s3.secret_key` and every value under `video.headers`. `bddkit` also masks what its own privacy rules find in any config, such as the password of a URL with credentials (see [Privacy](https://github.com/bddkit/bddkit/blob/main/docs/privacy.md) in the host documentation). No other key is masked by the plugin.
+The plugin marks these values as secret: `token`, `video.s3.secret_key` and every value under `video.headers`. `bddkit` also masks what its own privacy rules find in any config, such as the password of a URL with credentials (see [Privacy](https://github.com/bddkit/bddkit/blob/main/docs/privacy.md) in the host documentation). No other key is masked by the plugin.
 
 **One instance is one browser.** If your suite drives more than one, declare several instances and switch between them with `I use "<name>" browser`, the same way `I use "<name>" api` switches API resources.
 
@@ -101,6 +103,51 @@ bddkit doctor --config suite.yaml --live
 ```
 
 opens one session per declared instance, reads back the browser's name and version, and closes it — proving the endpoint is reachable and the capabilities are accepted before the first scenario runs.
+
+## Obscura
+
+[Obscura](https://github.com/h4ckf0r0day/obscura) is a lightweight headless browser. `browser: obscura` drives it over CDP, the Chrome DevTools Protocol. Every step in the table below runs on it, with the same text; a few values and selectors differ, such as how a date is typed ([docs/obscura.md](docs/obscura.md)). This plugin is tested with Obscura 0.3.0, with no promise about later versions.
+
+Use Obscura for the fast run and Chrome for the final check. WebSocket, server-sent events, Content-Security-Policy and the browser's own form validation cannot be tested on Obscura: a scenario can pass although the application is broken. [docs/obscura.md](docs/obscura.md) lists the known differences.
+
+Start Obscura before the run; the plugin does not download or start it:
+
+```bash
+obscura serve --host 127.0.0.1 --port 9222 --allow-private-network --allow-file-access
+```
+
+- `--allow-private-network`: without it Obscura does not open a site on `localhost` or on a private network.
+- `--allow-file-access`: without it `I attach the file` fails. Obscura reads the file from its own file system, so the path has to exist where Obscura runs.
+
+Then point an instance at it:
+
+```yaml
+resources:
+  browser:
+    obscura:
+      browser: obscura
+      url: http://127.0.0.1:9222       # resolved through /json/version; a ws:// endpoint is used as is
+      base_url: http://localhost:3000
+      # token: my-endpoint-token       # sent as "Authorization: Bearer ...", for an endpoint that asks for one
+default_browser: obscura
+```
+
+There is no TLS: `url` is `http://` or `ws://`. `headless`, `capabilities` and `record: true` are refused. A screenshot needs an Obscura built with rendering; one built without refuses, and the step shows its message.
+
+### The example suite on Obscura
+
+From a clone of this repository, with `bddkit` 0.7.0 or later, Rust 1.97 or later and Docker on Linux. The `obscura` compose service is the command above in the `h4ckf0r0day/obscura:0.3.0` image, on host networking.
+
+```bash
+cargo build --release
+bddkit plugin install api
+docker compose up -d obscura
+cargo run --example site        # stays running: run the next command in a second terminal
+```
+
+```bash
+DEFAULT_BROWSER=obscura bddkit run --config examples/browser.yaml
+```
 
 ## Steps
 
@@ -152,11 +199,11 @@ The screenshot, the three `I read …` steps and the console, network and DOM du
 
 ## Waits
 
-An action that looks up an element (2–13) waits up to `find_timeout_secs` for it to appear, polling every 100 ms; `0` disables the wait and the action fails immediately on a missing element. An assertion (15–25, 29–31) looks exactly once — it never polls on its own — so a condition that has not settled yet (a click that triggers an async render, a request still in flight) is armed with the host's own eventual assertion: `I expect the next assertion to pass within "N" seconds`. An element that the page replaces between being found and being read (a reload, a form post, a re-render) counts as not met yet in an assertion, so the next attempt of an eventual assertion finds the new one; an action fails on it. A page that has no `body` yet, as one that is still loading, is not met yet either. The dump/read-status steps (26–28) read the console and network buffers as they stand at that instant and never wait either — arm an eventual assertion (30 or 31) first when the request they need might still be in flight. The DOM dumps (32–33) take the page as it is at that instant too, and `I dump the DOM of` fails at once, without waiting, on a missing element — arm an eventual assertion about the element first when it may not have rendered yet.
+An action that looks up an element (2–13) waits up to `find_timeout_secs` for it to appear, polling every 100 ms; `0` disables the wait and the action fails immediately on a missing element. An assertion (15–25, 29–31) looks exactly once — it never polls on its own — so a condition that has not settled yet (a click that triggers an async render, a request still in flight) is armed with the host's own eventual assertion: `I expect the next assertion to pass within "N" seconds`. An element that the page replaces between being found and being read (a reload, a form post, a re-render) counts as not met yet in an assertion, so the next attempt of an eventual assertion finds the new one; an action fails on it. A page that has no `body` yet, as one that is still loading, is not met yet either. The dump/read-status steps (26–28) read the console and network buffers as they stand at that instant and never wait for a request to finish (on Obscura they first wait for one turn of the page, see Console and network) — arm an eventual assertion (30 or 31) first when the request they need might still be in flight. The DOM dumps (32–33) take the page as it is at that instant too, and `I dump the DOM of` fails at once, without waiting, on a missing element — arm an eventual assertion about the element first when it may not have rendered yet.
 
 ## Evidence
 
-A failed step dumps the current page's URL and title and the last WebDriver request and reply, always; a screenshot (`screenshot-<n>.png`, path printed), the console log and the network log, unless `on_failure` says otherwise. Files go to the artifacts directory: `--artifacts-dir` (or `BDDKIT_ARTIFACTS_DIR`) if set, otherwise `bddkit-<run id>` under the system temp directory, with one numbered subdirectory per step. The WebDriver exchange is not filtered by the plugin, so a value the failed step typed can appear in it; `bddkit` masks only the values it already knows as secret. `on_failure` is a comma-separated subset of `screenshot`, `console`, `network`, `dom`, or `none` to add nothing beyond the URL, title and WebDriver exchange. `dom` is off by default: it writes the page source as `dom-<n>.html` and prints its path, and that file is raw (see Known limits).
+A failed step dumps the current page's URL and title and the last request and reply of the protocol (WebDriver, or CDP on Obscura), always; a screenshot (`screenshot-<n>.png`, path printed), the console log and the network log, unless `on_failure` says otherwise. Files go to the artifacts directory: `--artifacts-dir` (or `BDDKIT_ARTIFACTS_DIR`) if set, otherwise `bddkit-<run id>` under the system temp directory, with one numbered subdirectory per step. The exchange is not filtered by the plugin, so a value the failed step typed can appear in it; `bddkit` masks only the values it already knows as secret. `on_failure` is a comma-separated subset of `screenshot`, `console`, `network`, `dom`, or `none` to add nothing beyond the URL, title and protocol exchange. `dom` is off by default: it writes the page source as `dom-<n>.html` and prints its path, and that file is raw (see Known limits).
 
 An eventual assertion collects all of this once, when it gives up, and not on every attempt: a screenshot taken while the browser moves to another site can take seconds, which would use up the step's window. With `--evidence`, the event stream gets it once too, as evidence of the failed step, so the missed attempts of a step carry no page, screenshot or log of their own. This needs a `bddkit` that speaks plugin ABI 8 (newer than 0.8.3). On an older host a step whose evidence the run keeps collects on every attempt, and may need a longer window around a change of site.
 
@@ -167,19 +214,28 @@ An eventual assertion collects all of this once, when it gives up, and not on ev
 | What failed | Class |
 |---|---|
 | An assertion that looked and did not find what it expected (steps 15–25, 30 and 31), including a stale element or a page with no `body` yet in steps 15–25. An eventual assertion that runs out keeps the class of its last attempt | `assertion` |
-| Any other failure the plugin reports: an element an action waited for did not appear, `the browser console should have no errors` found errors, the session could not be opened, any other WebDriver error, a console or network step without BiDi | `plugin` |
+| Any other failure the plugin reports: an element an action waited for did not appear, `the browser console should have no errors` found errors, the session could not be opened, any other WebDriver or CDP error, a console or network step on a WebDriver session without BiDi | `plugin` |
 
 The host classes what it catches itself, such as an undefined `<<variable>>` (`input`); see [failure classes](https://github.com/bddkit/bddkit/blob/main/docs/failures.md). A rejected `resources.browser` config is not a step failure: the run exits with `2` before the first step.
 
 ## Console and network
 
-Steps 26–31 read from the same BiDi buffers the failure dump does (`log.entryAdded` for the console, network events for requests), captured from the moment the session opens and cleared on the per-scenario reset. What is recorded: method, URL, status, headers and timings for a request — never request or response bodies — and, for a console entry, its level and text. A browser session opened without a `webSocketUrl` in its WebDriver reply (no BiDi support, or a Grid that does not pass it through) fails every one of these six steps, naming `webSocketUrl` in the error, rather than silently recording nothing.
+Steps 26–31 read the same buffers the failure dump does, filled from the moment the session opens and cleared on the per-scenario reset. What is recorded: method, URL, status, headers and timings for a request, never a request or response body, and, for a console entry, its level and text.
+
+On Chrome, Firefox and Edge the buffers come from WebDriver BiDi (`log.entryAdded` for the console, network events for requests). A session opened without a `webSocketUrl` in its WebDriver reply (no BiDi support, or a Grid that does not pass it through) fails every one of these six steps, naming `webSocketUrl` in the error, rather than silently recording nothing.
+
+On Obscura they come from CDP, and the plugin adds the unhandled promise rejections, which Obscura does not report. A request is recorded when the page sends it. Where this differs from the other browsers:
+
+- A clean console does not prove a clean page: some errors never reach it. Obscura also leaves some requests out. Both are listed in [docs/obscura.md](docs/obscura.md).
+- Obscura does not tell the status of a redirected navigation or of a redirected `fetch` or `XMLHttpRequest`: step 28 fails and step 31 does not pass, and both say where the request was redirected to. Assert the request with `the browser should have sent ...` and check the status of the final address instead. `network.json` has `redirected_to` on such a request, and after a redirected navigation the entry of the final address has no request headers.
+- A redirected image, a redirected `<script src>` of the HTML and a form redirected to its own address show the final status under their own address, with no sign of the redirect, so steps 28 and 31 accept it.
+- Steps 26–31 wait for the page to take one turn of its event loop. Such a step can take up to about 1 s longer on a page that never yields a timer turn, and as long as a navigation under way takes.
 
 "The browser should have sent a request" and "the last request to `<path>` should have status" are this plugin's own assertions — they see only what the *browser* dispatched, over its own network stack, independent of any response the page's JavaScript did or didn't act on. They answer "did the SPA call the API". What the API answered to the host's own client — a separate connection — is the `api` plugin's `I request` / `the response code is` / `the response body contains JSON` steps, installed separately (`bddkit plugin install api`). `examples/features/order.feature` runs both: the browser-side assertion that `POST /api/orders` happened and returned `201`, then the `api` plugin's GET of the same order by id.
 
 ## Reset
 
-Nothing a page stored survives the scenario, on any origin it visited: `localStorage`, `sessionStorage`, IndexedDB, Cache Storage, service workers and cookies all go, and so do the tabs the pages opened. A login from one scenario never leaks into the next. Each scenario runs in a WebDriver BiDi user context of its own, which is thrown away at its end. The window is put in the top left corner of the screen and sized again, and the scenario starts on `about:blank`. This costs about NN ms more per scenario than clearing by hand. The reset needs the BiDi connection: if it drops in the middle of a feature file, the resets after it fail.
+Nothing a page stored survives the scenario, on any origin it visited: `localStorage`, `sessionStorage`, IndexedDB, Cache Storage, service workers and cookies all go, and so do the tabs the pages opened. A login from one scenario never leaks into the next. On Chrome, Firefox and Edge each scenario runs in a WebDriver BiDi user context of its own, which is thrown away at its end. The window is put in the top left corner of the screen and sized again, and the scenario starts on `about:blank`. This costs about 30 ms more per scenario than clearing by hand, the `capabilities: {webSocketUrl: false}` below (measured with `selenium/standalone-chrome:4.27.0` on the same machine). The reset needs the BiDi connection: if it drops in the middle of a feature file, the resets after it fail. On Obscura each scenario runs in a CDP browser context of its own, replaced by a new one at its end, and there is no reset by hand.
 
 A user context starts from a clean profile, so some of what `capabilities` set up for the browser's own profile does not reach a scenario. On Chrome these are extensions (`goog:chromeOptions.extensions`) and profile preferences such as permissions (`profile.default_content_setting_values.*`), the download folder and `intl.accept_languages`, which keeps the first language only. Device emulation and `acceptInsecureCerts` are kept. If a suite depends on one of the lost settings, set `capabilities: {webSocketUrl: false}` on the instance: the scenarios then run in the default profile with the reset below, and the console and network steps are not available.
 
@@ -286,7 +342,7 @@ The note always has its own backing and a shadow, so it reads on any page. With 
 
 The chosen colours are the value of the `data-bddkit-note` attribute on the note's host element, written `text|backing`, so a scenario can check them with `I execute the script`; `examples/features/notes.feature` does so.
 
-The note steps are not `utility` steps: a note explains the scenario to a human, so a viewer of the event stream does not fold it away. The note's text reaches the event stream as an evidence record of kind `note`. Notes work over WebDriver only and are not masked (Known limits, item 6).
+The note steps are not `utility` steps: a note explains the scenario to a human, so a viewer of the event stream does not fold it away. The note's text reaches the event stream as an evidence record of kind `note`. Notes are not masked (Known limits, item 6).
 
 ## Parallel runs
 
@@ -294,16 +350,16 @@ One browser session per feature file, opened on its first browser step and close
 
 ## Known limits
 
-1. **`I attach the file` needs a browser that can see the path.** In remote mode the WebDriver server, not this process, opens the file, so a container-based Grid must have the path mounted or reachable on its own filesystem.
-2. **`wss://` BiDi is not supported.** `url` itself may be `http://` or `https://`; the real limit is that if the driver then advertises its BiDi channel at `wss://`, this plugin cannot connect to it (`tungstenite` carries no TLS here) — the session still opens, but the console and network steps (26–31) stay unavailable, the same as a driver with no BiDi at all.
+1. **`I attach the file` needs a browser that can see the path.** In remote mode the WebDriver server or Obscura, not this process, opens the file, so a container must have the path mounted or reachable on its own filesystem. Obscura also needs `--allow-file-access`.
+2. **`wss://` is not supported.** `url` itself may be `http://` or `https://`; the real limit is that if the driver then advertises its BiDi channel at `wss://`, this plugin cannot connect to it (`tungstenite` carries no TLS here) — the session still opens, but the console and network steps (26–31) stay unavailable, the same as a driver with no BiDi at all. A CDP endpoint at `wss://` or `https://` is refused.
 3. **No iframes, tabs or alerts.** Every lookup runs against the top-level document of the current tab; there is no step to switch frames, open or close a tab, or handle a native `alert`/`confirm`/`prompt`.
 4. **Managed mode is Unix-only.** `Mode::Managed` on a non-Unix build fails naming `url` as the way forward; remote mode is unaffected everywhere.
-5. **DOM dumps are the serialized document, written raw.** `I dump the DOM` and `on_failure: dom` use the WebDriver page-source endpoint, which leaves out shadow roots and iframe contents; `I dump the DOM of` is the element's `outerHTML`, which has the same blind spot. Nothing is masked: hidden fields, CSRF tokens and attribute values end up in the file as they are, so keep the artifacts directory out of anything shared. `<n>` counts the dumps of that kind in the scenario, from 1, and starts over at the next scenario.
-6. **A note lasts until the page changes, and it is not masked.** A navigation, a reload or a form post removes the note and it does not come back; the scenario reset does too. The text is drawn on the page, so it is in the video and in screenshots, and a `<<variable>>` in it is shown and recorded as its real value. A modal `<dialog>`, a popover or a fullscreen element paints above it. The note's text reaches the event stream as an evidence record of kind `note` (`text`, `seconds`), so only a run that keeps evidence for the step has it. Notes work over WebDriver only.
+5. **DOM dumps are the serialized document, written raw.** `I dump the DOM` and `on_failure: dom` use the WebDriver page-source endpoint (`DOM.getOuterHTML` on Obscura), which leaves out shadow roots and iframe contents; `I dump the DOM of` is the element's `outerHTML`, which has the same blind spot. Nothing is masked: hidden fields, CSRF tokens and attribute values end up in the file as they are, so keep the artifacts directory out of anything shared. `<n>` counts the dumps of that kind in the scenario, from 1, and starts over at the next scenario.
+6. **A note lasts until the page changes, and it is not masked.** A navigation, a reload or a form post removes the note and it does not come back; the scenario reset does too. The text is drawn on the page, so it is in the video and in screenshots, and a `<<variable>>` in it is shown and recorded as its real value. A modal `<dialog>`, a popover or a fullscreen element paints above it. The note's text reaches the event stream as an evidence record of kind `note` (`text`, `seconds`), so only a run that keeps evidence for the step has it.
 
 ## Example
 
-A full demo — a site, five feature files, a compose file — lives under `examples/`; see `examples/README.md` for how to run it.
+A full demo — a site, six feature files, a compose file — lives under `examples/`; see `examples/README.md` for how to run it.
 
 ## License
 
