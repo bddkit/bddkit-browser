@@ -79,7 +79,7 @@ Elements and text:
 - An element larger than the scroller around it fails as covered.
 - The text of a shadow tree of a `display: none` host is empty.
 - `button` and `select` inherit `text-transform`, so their text reads in the transformed case.
-- `text-transform: capitalize` after an apostrophe reads `O'Neil`. Chrome 159 reads `O'neil`, Chrome 131 the same as Obscura.
+- `text-transform: capitalize` follows Chrome 159: `o'neil` reads `O'neil`, and a letter outside Latin stays lowercase. Chrome 131 reads `O'Neil` and capitalizes such a letter.
 - `option:checked` ignores the live choice, and `:disabled` misses a field of a disabled `fieldset`.
 - A click on an SVG child or an `<area>` fails as not displayed.
 - A closed or dismissed `[popover]` stays visible, so `should not be visible` fails.

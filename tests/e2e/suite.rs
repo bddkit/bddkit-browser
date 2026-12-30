@@ -50,6 +50,9 @@ pub const OBSCURA_ONLY: &[&str] = &[
     "tests/features/unseen_obscura.feature",
     // Where Obscura shows the final status of a redirected request.
     "tests/features/network_obscura.feature",
+    // Capitalized text after an apostrophe and outside Latin, which the
+    // versions of Chrome read differently.
+    "tests/features/read_obscura.feature",
     // The rows of the first table of docs/obscura.md, with the tagged
     // scenarios of the files above.
     "tests/features/differs_obscura.feature",

@@ -5,7 +5,7 @@ Feature: element text, visibility and state mean the same on every browser
 
   Scenario: text as shown on the screen
     Then the page should contain "SIGN IN as Guest decoy all quiet"
-    And the page should contain "Ann O'Neil: 2nd OrdEr, Élan (New) Снова"
+    And the page should contain "Ann Oneil: 2nd OrdEr, Élan (New)"
     And the page should contain "A Block Link"
     And the page should contain "LATVIA ESTONIA"
     And the page should contain "escaped the clip"
@@ -25,7 +25,7 @@ Feature: element text, visibility and state mean the same on every browser
     Examples:
       | selector | text |
       | #upper | SIGN IN as Guest |
-      | #title | Ann O'Neil: 2nd OrdEr, Élan \\(New\\) Снова |
+      | #title | Ann Oneil: 2nd OrdEr, Élan \\(New\\) |
       | #paragraphs | First paragraph\\.\\nSecond paragraph\\.\\nAfter a break\\. |
       | #table | Item Count\\nApples 3 |
       | #pre | two  spaces\\n  indented |
