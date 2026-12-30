@@ -17,4 +17,8 @@ resources:
       browser: firefox
       base_url: http://localhost:3000
       headless: ${BROWSER_HEADLESS:-true}   # BROWSER_HEADLESS=false to watch
+    obscura:                            # docker compose up -d obscura
+      browser: obscura
+      url: ${BDDKIT_OBSCURA_URL:-http://127.0.0.1:9222}
+      base_url: http://localhost:3000
 default_browser: ${DEFAULT_BROWSER:-chrome}

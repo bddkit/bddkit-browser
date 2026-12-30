@@ -17,11 +17,16 @@ The site is plain HTML and vanilla JavaScript in `examples/site/static/`; edit a
 | `features/order.feature` | The bridge: a click in the browser, an eventual assertion that the browser itself sent the `POST /api/orders` request and it answered `201`, the status read into a variable, a clean console, the order id read into a variable, then the `api` plugin's HTTP steps read the same order from the API |
 | `features/forms.feature` | select, checkbox, textarea, a file input, attribute and script results as variables, a form round trip |
 | `features/evidence.feature` | `I take a screenshot`, `I dump the DOM` and `I dump the DOM of` and where they land under `I am in debug mode`; a second dump of a kind gets the next `-<n>` |
+| `features/notes.feature` | the note steps: a click passes through a note, the note is not page content, the automatic colours |
 | `features/console.feature` | `the browser console should have no errors` on a clean page, then `I dump the browser console` / `I dump the network log` for their own sake |
+
+## Running on Obscura
+
+`browser.yaml` also declares an `obscura` instance, on `http://127.0.0.1:9222` or on `BDDKIT_OBSCURA_URL`. See [Obscura](../README.md#obscura) for the commands.
 
 ## Watching the browser
 
-`browser.yaml` sets `headless: ${BROWSER_HEADLESS:-true}` on both instances, so an environment variable flips it without editing the file:
+`browser.yaml` sets `headless: ${BROWSER_HEADLESS:-true}` on the Chrome and Firefox instances, so an environment variable flips it without editing the file:
 
 ```bash
 BROWSER_HEADLESS=false bddkit run --config examples/browser.yaml
@@ -51,7 +56,7 @@ The first run downloads Firefox and geckodriver — hundreds of megabytes, once 
 bddkit run --config examples/browser.yaml tests/features/failing.feature
 ```
 
-A positional path argument overrides `paths`, so this runs only `tests/features/failing.feature` (a scenario that expects the wrong `<h1>` on `/login`, kept in this repository to prove the dump rather than as part of the demo). The failure prints the current URL and title, a screenshot path in the artifacts directory, the console and network logs, and the last WebDriver request and reply; see [Evidence](../README.md#evidence).
+A positional path argument overrides `paths`, so this runs only `tests/features/failing.feature` (a scenario that expects the wrong `<h1>` on `/login`, kept in this repository to prove the dump rather than as part of the demo). The failure prints the current URL and title, a screenshot path in the artifacts directory, the console and network logs, and the last request and reply of the protocol; see [Evidence](../README.md#evidence).
 
 ## The Selenium container and `localhost`
 
