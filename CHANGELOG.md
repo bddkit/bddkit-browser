@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0](https://github.com/bddkit/bddkit-browser/compare/v0.4.5...v0.5.0) - 2026-12-30
+
+### Added
+
+- Obscura for teams that run it: README section and an example instance
+- *(obscura)* the network steps, a request seen as it is sent
+- *(obscura)* the browser console steps and the console of a failure
+- *(obscura)* scripts, window size, screenshots and on-page notes
+
+### Fixed
+
+- take evidence once per polled assertion under --evidence
+- a polled assertion takes its failure evidence once, when it gives up
+- a page assertion is retried while the page has no body
+- an assertion looks again when its element went stale
+
+### Other
+
+- a feat on 0.x raises the minor version
+- name Obscura in the field help, the package description and CLAUDE.md
+- how Obscura differs from Chrome, the dangerous rows kept by scenarios
+- *(obscura)* a scenario for each way a broken app passes on Obscura
+- *(obscura)* skip the overflow walk for a box inside its ancestors
+- pin what a parent's overflow cuts off
+- *(obscura)* test on Obscura 0.3.0
+
 ## [0.4.5](https://github.com/bddkit/bddkit-browser/compare/v0.4.4...v0.4.5) - 2026-12-25
 
 ### Added
