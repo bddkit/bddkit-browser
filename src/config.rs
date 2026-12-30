@@ -351,7 +351,7 @@ const FIELDS: &[Field] = &[
         name: "window",
         required: false,
         value_type: None,
-        description: "window size as <width>x<height>; defaults to 1280x800",
+        description: "window size as <width>x<height>, of the outer window, with obscura of the viewport; defaults to 1280x800",
         example: Some("1280x800"),
     },
     Field {
