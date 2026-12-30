@@ -369,6 +369,7 @@ pub fn artifacts() -> tempfile::TempDir {
 mod cdp;
 mod console_network;
 mod coverage;
+mod differences;
 mod dom;
 mod elements;
 mod evidence;
