@@ -7,6 +7,7 @@ Feature: the redirects Obscura leaves no trace of
     Then the browser should have sent a "POST" request to "/network/self"
     And the last request to "/network/self" should have status "200"
 
+  @diff-redirect-image
   Scenario: a redirected image keeps the final status
     Given I am on "/network"
     When I press "Load image"
@@ -14,3 +15,17 @@ Feature: the redirects Obscura leaves no trace of
     Then the page should contain "loaded"
     And the browser should have sent a "GET" request to "/network/old.svg"
     And the last request to "/network/old.svg" should have status "200"
+
+  @diff-redirect-script
+  Scenario: a redirected script of the HTML keeps the final status
+    Given I am on "/network/old-script"
+    Then the browser should have sent a "GET" request to "/network/old.js"
+    And the last request to "/network/old.js" should have status "200"
+
+  # Chrome sends the POST to the new address. Obscura records a GET.
+  @diff-redirect-method
+  Scenario: the address a 307 leads to is recorded as a GET
+    Given I am on "/network/again"
+    When I press "Send again"
+    Then the page should contain "made"
+    And the browser should have sent a "GET" request to "/network/data"

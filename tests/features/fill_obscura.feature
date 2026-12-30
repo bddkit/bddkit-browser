@@ -7,6 +7,7 @@ Feature: where Obscura differs from Chrome in filling a form
     When I fill in "date" with "2026-12-25"
     Then the "date" field should contain "2026-12-25"
 
+  @diff-change-on-blur
   Scenario: a second change for what is typed after an Enter, and none after a last one
     When I read the "data-two" attribute of "#source" as "two"
     And I fill in "chat" with "<<two>>"
@@ -16,6 +17,7 @@ Feature: where Obscura differs from Chrome in filling a form
     Then the "#chat-out" element should contain "change[abcd] change[ann] submit"
     And the "#chat-out" element should not contain "submit change[ann]"
 
+  @diff-change-on-blur
   Scenario: a textarea and a change field send change without losing focus
     When I fill in "changed" with "Ada"
     Then the "#changed-out" element should contain "change[Ada]"
@@ -29,6 +31,7 @@ Feature: where Obscura differs from Chrome in filling a form
 
   # WebDriver's clear goes through the setter a framework put on the field, so
   # on Chrome the state of such a field stays old.
+  @diff-tracked-field
   Scenario Outline: a tracked field hears that it was emptied: <field>
     When I fill in "<field>" with ""
     Then the "#<field>-out" element should contain "state[]"

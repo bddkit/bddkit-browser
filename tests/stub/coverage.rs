@@ -8,14 +8,14 @@ use crate::cdp::ON_CDP;
 use crate::take;
 
 #[path = "../e2e/suite.rs"]
-mod suite;
+pub(crate) mod suite;
 
 /// The e2e tests of the failing scenarios: a scenario nobody runs proves
 /// nothing.
 const FAILING_TESTS: &str = include_str!("../e2e/obscura_failing.rs");
 
-struct Scenario {
-    tags: Vec<String>,
+pub(crate) struct Scenario {
+    pub(crate) tags: Vec<String>,
     /// Each step line without its keyword, its arguments emptied.
     steps: Vec<String>,
 }
@@ -72,7 +72,7 @@ fn pattern_shape(pattern: &str) -> String {
 }
 
 /// The scenarios of one feature file, a `Background` among them.
-fn scenarios(file: &str) -> Vec<Scenario> {
+pub(crate) fn scenarios(file: &str) -> Vec<Scenario> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
     let text = std::fs::read_to_string(&path).expect("a feature of the suite");
     let mut found: Vec<Scenario> = Vec::new();
