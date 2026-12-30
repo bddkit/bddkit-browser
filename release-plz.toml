@@ -4,4 +4,6 @@
 git_only = true
 publish = false
 semver_check = false
+# A `feat` on 0.x raises the minor version, not only the patch.
+features_always_increment_minor = true
 changelog_update = true
