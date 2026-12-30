@@ -260,10 +260,6 @@ impl Backend {
         }
     }
 
-    pub fn is_cdp(&self) -> bool {
-        matches!(self, Self::Cdp(_))
-    }
-
     /// For the trace: the session and the browser behind it.
     pub fn describe(&self) -> String {
         match self {

@@ -58,6 +58,8 @@ impl Buffers {
                 status: None,
                 response_headers: Vec::new(),
                 completed_at: None,
+                redirected_to: None,
+                failed: false,
             }),
             Some("network.responseCompleted") => {
                 let id = params["request"]["request"].as_str().unwrap_or("");

@@ -387,17 +387,16 @@ fn a_failure_dump_has_the_page_the_dom_and_the_last_cdp_exchange() {
         .iter()
         .map(|d| d["title"].as_str().expect("title"))
         .collect();
-    // The network is left out of the dump of a CDP session.
     assert_eq!(
         titles,
-        ["Page", "Screenshot", "DOM", "Console", "CDP"],
+        ["Page", "Screenshot", "DOM", "Console", "Network", "CDP"],
         "{r}"
     );
     assert_eq!(diagnostics[0]["content"], "http://app.test/login\nSign in");
     assert_eq!(diagnostics[1]["kind"], "image", "{r}");
     assert!(dir.path().join("screenshot-1.png").exists(), "{r}");
     assert!(dir.path().join("dom-1.html").exists(), "{r}");
-    let last = diagnostics[4]["content"].as_str().expect("content");
+    let last = diagnostics[5]["content"].as_str().expect("content");
     // The assertion's own exchange, not one the dump made.
     assert!(last.contains("document.title"), "{last}");
     drop_instance(handle);

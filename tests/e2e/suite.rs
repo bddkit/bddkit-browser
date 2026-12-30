@@ -9,6 +9,9 @@ pub const BOTH: &[&str] = &[
     "examples/features/forms.feature",
     "examples/features/notes.feature",
     "examples/features/evidence.feature",
+    "examples/features/console.feature",
+    "examples/features/order.feature",
+    "tests/features/network.feature",
     "tests/features/lookup.feature",
     "tests/features/read.feature",
     "tests/features/click.feature",
@@ -45,6 +48,8 @@ pub const OBSCURA_ONLY: &[&str] = &[
     "tests/features/script_obscura.feature",
     // What Obscura does not report, so step 29 passes where Chrome fails it.
     "tests/features/unseen_obscura.feature",
+    // Where Obscura shows the final status of a redirected request.
+    "tests/features/network_obscura.feature",
 ];
 
 /// Every scenario fails at step 29, on both browsers, run by a test of its own.
