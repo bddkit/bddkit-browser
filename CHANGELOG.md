@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1](https://github.com/bddkit/bddkit-browser/compare/v0.5.0...v0.5.1) - 2027-01-01
+
+### Fixed
+
+- *(cdp)* capitalize text as Chrome 159 does
+
+### Other
+
+- *(cdp)* skip the overflow walk when only the page clips
+
 ## [0.5.0](https://github.com/bddkit/bddkit-browser/compare/v0.4.5...v0.5.0) - 2026-12-30
 
 ### Added
