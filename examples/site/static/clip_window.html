@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Clipping by the window — bddkit demo</title>
+<!-- An `overflow` of the page cuts off at the edges of the window. The body is wider than the window, and every element but `#outside` lies inside its parents. -->
+<style>
+body { margin: 0; width: 5000px; }
+.row { width: 100px; height: 20px; }
+.right { margin-left: 3000px; }
+.down { margin-top: 6000px; }
+.clip { width: 100px; height: 50px; overflow: hidden; }
+.under { position: relative; top: 100px; }
+{{overflow}}
+</style>
+</head>
+<body>
+<div class="row" id="near">near</div>
+<div class="row right" id="past-right">past the right edge</div>
+<!-- A box inside the page that still cuts off. -->
+<div class="clip"><div class="row under" id="outside">outside its box</div></div>
+<!-- Far enough down that the page is taller than the row above is wide: `overflowed` compares a right edge with the page's height. -->
+<div class="row down" id="below">below the fold</div>
+</body>
+</html>

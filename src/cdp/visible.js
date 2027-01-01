@@ -83,6 +83,20 @@ const mayClip = (e) => {
   return clipping.get(e);
 };
 
+// Does the window cut `rect` off by the page's own `overflow`, past its right
+// or bottom edge?
+// The two answers are read once: every element asks.
+let pageClips = null;
+const pageCuts = (rect) => {
+  if (!pageClips) {
+    const root = document.documentElement;
+    // The body's overflow is the page's when the root declares none.
+    const page = unset(root) && document.body ? document.body : root;
+    pageClips = {x: clips(css(page, 'overflowX')), y: clips(css(page, 'overflowY'))};
+  }
+  return (pageClips.x && rect.left >= innerWidth) || (pageClips.y && rect.top >= innerHeight);
+};
+
 // Is `rect`, the box of `e` or of a scroller around it, out of sight for good?
 // What can be scrolled to is not. `fixed` says a fixed element was met on the
 // way up.
@@ -95,9 +109,7 @@ const cutOff = (e, rect, fixed) => {
       // A fixed element past the edge of the window is not scrolled to. The
       // second comparison, a right edge against a height, is the atom's own.
       if (fixed && (rect.left >= innerWidth || rect.top >= innerHeight) && beyondScroll(rect)) return true;
-      // The body's overflow is the page's when the root declares none.
-      const page = unset(root) && document.body ? document.body : root;
-      return (clips(css(page, 'overflowX')) && rect.left >= innerWidth) || (clips(css(page, 'overflowY')) && rect.top >= innerHeight);
+      return pageCuts(rect);
     }
     if (unset(box) || (box === document.body && unset(root))) continue;
     const [x, y] = [css(box, 'overflowX'), css(box, 'overflowY')];
@@ -137,8 +149,11 @@ const isWithin = (e) => {
 
 const overflowed = (e) => {
   const rect = rectOf(e);
-  // The usual page, spared the walk: nothing around clips, and it is on it.
-  if (!mayClip(within(e) ? document.body : parentOf(e)) && !beyondScroll(rect) && rect.right + pageScroll.x >= 0 && rect.bottom + pageScroll.y >= 0) return false;
+  // The usual page, spared the walk: it is on it and nothing cuts it off.
+  // Inside every box up to the body, only the window can; elsewhere, no
+  // ancestor may declare an overflow.
+  const onPage = !beyondScroll(rect) && rect.right + pageScroll.x >= 0 && rect.bottom + pageScroll.y >= 0;
+  if (onPage && (within(e) ? !pageCuts(rect) : !mayClip(parentOf(e)))) return false;
   return cutOff(e, rect, false);
 };
 

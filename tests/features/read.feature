@@ -111,6 +111,32 @@ Feature: element text, visibility and state mean the same on every browser
       | #on-right |
       | #deep-outside |
 
+  Scenario Outline: <selector> is in the window with overflow on <on>
+    Given I am on "/clip/<on>"
+    Then the "<selector>" element should be visible
+
+    Examples:
+      | on | selector |
+      | body | #near |
+      | body | #below |
+      | root | #near |
+      | both | #near |
+      | both | #below |
+
+  Scenario Outline: <selector> is past the window with overflow on <on>
+    Given I am on "/clip/<on>"
+    Then the "<selector>" element should not be visible
+
+    Examples:
+      | on | selector |
+      | body | #past-right |
+      | root | #past-right |
+      | root | #below |
+      | both | #past-right |
+      | body | #outside |
+      | root | #outside |
+      | both | #outside |
+
   Scenario: the live state, not the attribute
     Then the "Name" field should contain "typed by the page"
     And the "Country" field should contain "ee"
