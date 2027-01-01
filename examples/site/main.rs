@@ -178,6 +178,19 @@ async fn clip() -> Html<&'static str> {
     Html(include_str!("static/clip.html"))
 }
 
+/// An `overflow` on `body`, on the root or on both, for the visibility check.
+async fn clip_window(Path(on): Path<String>) -> Result<Html<String>, StatusCode> {
+    let overflow = match on.as_str() {
+        "body" => "body { overflow-x: hidden; }",
+        "root" => "html { overflow: hidden; }",
+        "both" => "html { overflow-x: hidden; } body { overflow: hidden; }",
+        _ => return Err(StatusCode::NOT_FOUND),
+    };
+    Ok(Html(
+        include_str!("static/clip_window.html").replace("{{overflow}}", overflow),
+    ))
+}
+
 /// An image of the reading page, so it has a size on every engine.
 async fn pixel() -> impl IntoResponse {
     (
@@ -263,6 +276,7 @@ fn router() -> Router {
         .route("/xpath", get(xpath))
         .route("/read", get(read))
         .route("/clip", get(clip))
+        .route("/clip/{on}", get(clip_window))
         .route("/storage", get(storage))
         .route("/sw.js", get(worker))
         .route("/pinging", get(pinging))
