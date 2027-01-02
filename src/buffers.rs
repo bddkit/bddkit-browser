@@ -16,6 +16,9 @@ pub struct ConsoleEntry {
 #[derive(Debug, Clone, Serialize)]
 pub struct NetworkEntry {
     pub request_id: String,
+    /// Which hop of a redirect chain: the hops share `request_id`. `BiDi` only.
+    #[serde(skip)]
+    pub redirect_count: u64,
     pub method: String,
     pub url: String,
     pub request_headers: Vec<(String, String)>,
