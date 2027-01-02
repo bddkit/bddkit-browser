@@ -78,6 +78,8 @@ pub struct WebDriver {
     /// `None` when the driver has no user contexts: the reset then clears what
     /// it can reach instead.
     context: Mutex<Option<String>>,
+    /// The tab of that context, the session's window.
+    tab: Mutex<Option<String>>,
 }
 
 impl WebDriver {
@@ -107,12 +109,29 @@ impl WebDriver {
             &json!({"type": "tab", "userContext": context}),
         )?;
         // A BiDi browsing context id is the classic window handle.
-        self.session
-            .switch_to_window(&named(&reply, "context")?)
-            .map_err(failed)?;
+        let tab = named(&reply, "context")?;
+        self.session.switch_to_window(&tab).map_err(failed)?;
+        *self.tab.lock().unwrap_or_else(PoisonError::into_inner) = Some(tab);
         self.session
             .place_window(window.0, window.1)
             .map_err(failed)
+    }
+
+    fn settle(&self) -> Result<(), Error> {
+        let Some(bidi) = &self.bidi else {
+            return Ok(());
+        };
+        let tab = self
+            .tab
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let tab = match tab {
+            Some(tab) => tab,
+            // No user contexts: the session is in the window it started with.
+            None => self.session.window_handle()?,
+        };
+        bidi.settle(&tab).map_err(Error::Failed)
     }
 }
 
@@ -151,6 +170,7 @@ impl Backend {
             info,
             bidi: None,
             context: Mutex::new(None),
+            tab: Mutex::new(None),
         })))
     }
 
@@ -238,7 +258,7 @@ impl Backend {
     /// read.
     pub fn settle_events(&self) -> Result<(), Error> {
         match self {
-            Self::WebDriver(_) => Ok(()),
+            Self::WebDriver(w) => w.settle(),
             Self::Cdp(c) => c.settle().map_err(Error::Failed),
         }
     }

@@ -183,6 +183,63 @@ fn network_assertions_match_method_and_path_prefix_and_read_the_status() {
     drop_instance(handle);
 }
 
+/// The socket and the classic session are not ordered against each other, so a
+/// step that reads the buffers asks the page first.
+#[test]
+fn an_error_still_on_its_way_is_not_missed() {
+    let _guard = serial();
+    let stub = start_stub(StubState {
+        bidi: true,
+        late_events: vec![console_event("error", "late boom")],
+        ..Default::default()
+    });
+    let handle = init(&stub, json!({"on_failure": "none"}));
+    let dir = artifacts();
+    let r = dispatch(handle, NO_CONSOLE_ERRORS, &[], None, dir.path());
+    assert_eq!(r["status"], "fatal", "{r}");
+    assert!(r["error"].as_str().expect("error").contains("late boom"));
+    drop_instance(handle);
+}
+
+#[test]
+fn a_page_that_keeps_navigating_is_waited_for() {
+    let _guard = serial();
+    let stub = start_stub(StubState {
+        bidi: true,
+        navigating: 5,
+        ..Default::default()
+    });
+    let handle = init(&stub, json!({"on_failure": "none"}));
+    let dir = artifacts();
+    let r = dispatch(handle, NO_CONSOLE_ERRORS, &[], None, dir.path());
+    assert_eq!(r["status"], "passed", "{r}");
+    drop_instance(handle);
+}
+
+/// No user contexts: the tab to ask is the window the session is in.
+#[test]
+fn a_session_without_user_contexts_still_asks_its_window() {
+    let _guard = serial();
+    let stub = start_stub(StubState {
+        bidi: true,
+        no_user_contexts: true,
+        late_events: vec![console_event("error", "late boom")],
+        ..Default::default()
+    });
+    let handle = init(&stub, json!({"on_failure": "none"}));
+    let dir = artifacts();
+    let r = dispatch(handle, NO_CONSOLE_ERRORS, &[], None, dir.path());
+    assert_eq!(r["status"], "fatal", "{r}");
+    assert!(
+        calls(&stub)
+            .iter()
+            .any(|c| c.contains("script.evaluate") && c.contains("tab-1")),
+        "{:?}",
+        calls(&stub)
+    );
+    drop_instance(handle);
+}
+
 #[test]
 fn dumps_write_json_files_and_a_reset_empties_the_buffers() {
     let _guard = serial();

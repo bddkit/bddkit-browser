@@ -2,7 +2,7 @@
 //! `Buffers`, and the few commands `WebDriver` classic has no word for.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use url::Url;
@@ -92,6 +92,9 @@ impl Buffers {
 /// How long a command may take; the subscribe, which opens the channel, less.
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 const SUBSCRIBE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a page may take to answer before its events are read.
+const SETTLE_TIMEOUT: Duration = Duration::from_secs(10);
+const SETTLE_PAUSE: Duration = Duration::from_millis(50);
 
 /// A command the driver did not carry out.
 #[derive(Debug)]
@@ -134,6 +137,30 @@ impl Bidi {
     /// Sends one command and waits for its `result`.
     pub fn call(&self, method: &str, params: &Value) -> Result<Value, Refused> {
         self.send(method, params, CALL_TIMEOUT)
+    }
+
+    /// Waits until the events the page has caused so far are in the buffers.
+    /// The socket is not ordered against the classic session, so a command can
+    /// be answered before its events arrive. An evaluation goes through the
+    /// page, and the driver sends its reply after the events that came first.
+    pub fn settle(&self, tab: &str) -> Result<(), String> {
+        let params = json!({"expression": "0", "target": {"context": tab}, "awaitPromise": false});
+        let deadline = Instant::now() + SETTLE_TIMEOUT;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let Err(e) = self.send("script.evaluate", &params, left) else {
+                return Ok(());
+            };
+            match e.code.as_deref() {
+                // A closed tab has nothing more to say.
+                Some("no such frame") => return Ok(()),
+                // No answer, or a driver that cannot be asked.
+                None | Some("unknown command" | "unsupported operation") => return Err(e.message),
+                // The page is navigating: wait for the one that replaces it.
+                Some(_) if Instant::now() < deadline => std::thread::sleep(SETTLE_PAUSE),
+                Some(_) => return Err(e.message),
+            }
+        }
     }
 
     fn send(&self, method: &str, params: &Value, deadline: Duration) -> Result<Value, Refused> {

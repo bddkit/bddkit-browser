@@ -325,6 +325,10 @@ impl Session {
         self.post("refresh", &json!({})).map(drop)
     }
 
+    pub fn window_handle(&self) -> Result<String, Error> {
+        Ok(self.get("window")?.as_str().unwrap_or("").to_string())
+    }
+
     pub fn switch_to_window(&self, handle: &str) -> Result<(), Error> {
         self.post("window", &json!({"handle": handle})).map(drop)
     }
