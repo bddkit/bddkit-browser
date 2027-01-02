@@ -3,7 +3,7 @@ services:
   # browser reaches the demo site on localhost:3000; on Docker Desktop use
   # host.docker.internal instead (see examples/README.md).
   chrome:
-    image: selenium/standalone-chrome:4.27.0
+    image: selenium/standalone-chrome:4.55.0-20261212
     network_mode: host
     shm_size: 2g
     environment:

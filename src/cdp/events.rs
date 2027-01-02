@@ -135,6 +135,7 @@ impl Buffers {
         }
         self.network.push(NetworkEntry {
             request_id: text(&params["requestId"]),
+            redirect_count: 0,
             method: text(&params["request"]["method"]),
             url,
             request_headers: headers(&params["request"]["headers"]),
@@ -169,6 +170,7 @@ impl Buffers {
                 entry.redirected_to = Some(url.clone());
                 let last = NetworkEntry {
                     request_id: entry.request_id.clone(),
+                    redirect_count: 0,
                     // Obscura does not name it, and it is wrong after a 307
                     // or 308 to a `POST`.
                     method: "GET".to_string(),

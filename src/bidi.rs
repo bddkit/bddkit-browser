@@ -2,7 +2,7 @@
 //! `Buffers`, and the few commands `WebDriver` classic has no word for.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use url::Url;
@@ -31,6 +31,24 @@ fn headers(v: &Value) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
+/// The entry of the request an event is about, not yet answered.
+fn requested(params: &Value) -> NetworkEntry {
+    let request = &params["request"];
+    NetworkEntry {
+        request_id: request["request"].as_str().unwrap_or("").to_string(),
+        redirect_count: params["redirectCount"].as_u64().unwrap_or(0),
+        method: request["method"].as_str().unwrap_or("").to_string(),
+        url: request["url"].as_str().unwrap_or("").to_string(),
+        request_headers: headers(&request["headers"]),
+        started_at: params["timestamp"].as_u64().unwrap_or(0),
+        status: None,
+        response_headers: Vec::new(),
+        completed_at: None,
+        redirected_to: None,
+        failed: false,
+    }
+}
+
 impl Buffers {
     /// Folds one BiDi message in. Anything that is not one of the three
     /// subscribed events is ignored — command replies included.
@@ -43,33 +61,28 @@ impl Buffers {
                 source: params["type"].as_str().unwrap_or("console").to_string(),
                 timestamp: params["timestamp"].as_u64().unwrap_or(0),
             }),
-            Some("network.beforeRequestSent") => self.network.push(NetworkEntry {
-                request_id: params["request"]["request"]
-                    .as_str()
-                    .unwrap_or("")
-                    .to_string(),
-                method: params["request"]["method"]
-                    .as_str()
-                    .unwrap_or("")
-                    .to_string(),
-                url: params["request"]["url"].as_str().unwrap_or("").to_string(),
-                request_headers: headers(&params["request"]["headers"]),
-                started_at: params["timestamp"].as_u64().unwrap_or(0),
-                status: None,
-                response_headers: Vec::new(),
-                completed_at: None,
-                redirected_to: None,
-                failed: false,
-            }),
+            Some("network.beforeRequestSent") => self.network.push(requested(params)),
             Some("network.responseCompleted") => {
                 let id = params["request"]["request"].as_str().unwrap_or("");
-                if let Some(entry) = self.network.iter_mut().rev().find(|e| e.request_id == id) {
-                    entry.status = params["response"]["status"]
-                        .as_u64()
-                        .and_then(|s| u16::try_from(s).ok());
-                    entry.response_headers = headers(&params["response"]["headers"]);
-                    entry.completed_at = params["timestamp"].as_u64();
-                }
+                // Not the newest entry with the id: the hops of a redirect
+                // chain share it.
+                let hop = params["redirectCount"].as_u64().unwrap_or(0);
+                let found = self
+                    .network
+                    .iter()
+                    .rposition(|e| e.request_id == id && e.redirect_count == hop);
+                // Chrome now and then sends no `beforeRequestSent` for the
+                // last hop of a redirect; the response carries the request too.
+                let index = found.unwrap_or_else(|| {
+                    self.network.push(requested(params));
+                    self.network.len() - 1
+                });
+                let entry = &mut self.network[index];
+                entry.status = params["response"]["status"]
+                    .as_u64()
+                    .and_then(|s| u16::try_from(s).ok());
+                entry.response_headers = headers(&params["response"]["headers"]);
+                entry.completed_at = params["timestamp"].as_u64();
             }
             _ => {}
         }
@@ -79,6 +92,9 @@ impl Buffers {
 /// How long a command may take; the subscribe, which opens the channel, less.
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 const SUBSCRIBE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a page may take to answer before its events are read.
+const SETTLE_TIMEOUT: Duration = Duration::from_secs(10);
+const SETTLE_PAUSE: Duration = Duration::from_millis(50);
 
 /// A command the driver did not carry out.
 #[derive(Debug)]
@@ -121,6 +137,30 @@ impl Bidi {
     /// Sends one command and waits for its `result`.
     pub fn call(&self, method: &str, params: &Value) -> Result<Value, Refused> {
         self.send(method, params, CALL_TIMEOUT)
+    }
+
+    /// Waits until the events the page has caused so far are in the buffers.
+    /// The socket is not ordered against the classic session, so a command can
+    /// be answered before its events arrive. An evaluation goes through the
+    /// page, and the driver sends its reply after the events that came first.
+    pub fn settle(&self, tab: &str) -> Result<(), String> {
+        let params = json!({"expression": "0", "target": {"context": tab}, "awaitPromise": false});
+        let deadline = Instant::now() + SETTLE_TIMEOUT;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let Err(e) = self.send("script.evaluate", &params, left) else {
+                return Ok(());
+            };
+            match e.code.as_deref() {
+                // A closed tab has nothing more to say.
+                Some("no such frame") => return Ok(()),
+                // No answer, or a driver that cannot be asked.
+                None | Some("unknown command" | "unsupported operation") => return Err(e.message),
+                // The page is navigating: wait for the one that replaces it.
+                Some(_) if Instant::now() < deadline => std::thread::sleep(SETTLE_PAUSE),
+                Some(_) => return Err(e.message),
+            }
+        }
     }
 
     fn send(&self, method: &str, params: &Value, deadline: Duration) -> Result<Value, Refused> {
@@ -236,6 +276,47 @@ mod tests {
             Some("POST")
         );
         assert!(b.last_to("/nope").is_none());
+    }
+
+    /// The hops of a redirect chain share one request id, and a response may
+    /// arrive after the next hop's request.
+    #[test]
+    fn a_late_response_of_a_redirect_stays_with_its_own_hop() {
+        let hop = |method: &str, n: u64, status: Option<u16>| {
+            let mut event = match status {
+                Some(status) => response_completed("r1", status, n),
+                None => request_sent("r1", "GET", &format!("http://app.test/{method}"), n),
+            };
+            event["params"]["redirectCount"] = json!(n);
+            event
+        };
+        let mut b = Buffers::default();
+        for event in [
+            hop("a", 0, None),
+            hop("a", 0, Some(307)),
+            hop("b", 1, None),
+            hop("landing", 2, None),
+            hop("b", 1, Some(307)),
+        ] {
+            b.apply(&event);
+        }
+        assert_eq!(b.network[1].status, Some(307));
+        assert_eq!(b.network[2].status, None);
+        b.apply(&hop("landing", 2, Some(200)));
+        assert_eq!(b.network[2].status, Some(200));
+    }
+
+    #[test]
+    fn a_response_without_its_request_event_is_still_recorded() {
+        let mut b = Buffers::default();
+        b.apply(&request_sent("r1", "GET", "http://app.test/b", 1));
+        let mut event = response_completed("r1", 200, 2);
+        event["params"]["redirectCount"] = json!(1);
+        event["params"]["request"]["method"] = json!("GET");
+        event["params"]["request"]["url"] = json!("http://app.test/landing");
+        b.apply(&event);
+        assert_eq!(b.network[0].status, None);
+        assert_eq!(b.last_to("/landing").and_then(|e| e.status), Some(200));
     }
 
     #[test]
